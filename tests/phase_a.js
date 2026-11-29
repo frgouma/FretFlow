@@ -1,0 +1,44 @@
+// Account-free Phase A checks. Extract production functions into a small DOM/PDF harness.
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const html=fs.readFileSync('FretFlow.html','utf8');
+const between=(a,b)=>html.slice(html.indexOf(a),html.indexOf(b,html.indexOf(a)));
+const code=[between('function recordMetadataFormValue(){','function storedRecordMetadataValue(){'),between('function captureMetadataForm(){','function pdfEditor(r)'),between('let presentationIdentityMap=new WeakMap();','const editorCollapseState='),between('let pdfImportGeneration=0;','/* =============================================================================')].join('\n');
+const ctx={console,assert,Uint8Array,WeakMap,Map,JSON,Promise,btoa:s=>Buffer.from(s,'binary').toString('base64'),alert:()=>{},schedulePreview:()=>{},render:()=>{},restoreRecordMetadataForm:()=>{},preserveRecordMetadataForm:()=>({}),initializeEditorOverview:()=>{},records:()=>ctx.activeKind==='native'?ctx.projectData.nativeTabs:ctx.projectData.pdfTabs,get:()=>ctx.record,document:{getElementById:id=>ctx[id]||null,querySelectorAll:()=>[]},FretFlow:{tagCanonicalMap:()=>new Map(),normalizeTags:(tags,_,type)=>[...new Set([...tags,type])],normalizeAmpPresets:p=>p||[],slug:s=>s.toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/-$/,''),canonicalizeProjectTags:()=>{},configurePdfJsWorker:()=>{}},window:{}};
+for(const [id,value] of Object.entries({metaTitle:'Original',metaArtist:'',metaTags:'',metaDescription:'',metaSpotifyUrl:'',metaYoutubeUrl:'',metaYoutubeLabel:'',metaFooter:'',metaTuning:'Standard'}))ctx[id]={value,focus(){}};
+ctx.projectData={project:{spotifyClientId:''},nativeTabs:[],pdfTabs:[]};ctx.activeKind='native';ctx.current='original';ctx.record={id:'original',title:'Original',artist:'',tags:['native'],sections:[],extra:{keep:true}};ctx.projectData.nativeTabs.push(ctx.record);
+vm.createContext(ctx);vm.runInContext(code,ctx);
+const run=s=>vm.runInContext(s,ctx);
+function unchangedFailure(title,artist='',spotify=''){const before=JSON.stringify(ctx.record);ctx.metaTitle.value=title;ctx.metaArtist.value=artist;ctx.metaSpotifyUrl.value=spotify;assert.strictEqual(run('commitCurrentRecordMetadata()'),false);assert.strictEqual(JSON.stringify(ctx.record),before);assert.strictEqual(ctx.metaTitle.value,title)}
+unchangedFailure('   ','Changed');ctx.projectData.pdfTabs.push({id:'collision',title:'Collision'});unchangedFailure('Collision');unchangedFailure('Valid','','https://open.spotify.com/track/x');
+ctx.metaSpotifyUrl.value='';ctx.metaTitle.value=' Changed ';assert(run('commitCurrentRecordMetadata()'));assert.equal(ctx.record.title,'Changed');assert.equal(ctx.record.id,'changed');assert.equal(ctx.record.extra.keep,true);assert.strictEqual(ctx.record,ctx.projectData.nativeTabs[0]);
+ctx.activeKind='pdf';ctx.record={id:'pdf',title:'Pdf',pageCount:2,data:'old',fileName:'old.pdf',extra:1};ctx.projectData.pdfTabs=[ctx.record];ctx.current='pdf';ctx.metaTitle.value='New PDF';assert(run('commitCurrentRecordMetadata()'));assert.equal(ctx.record.id,'new-pdf');assert.equal(ctx.record.extra,1);
+run(`const row1={measures:[{notes:[{}]}]}, row2={measures:[{notes:[{}]}]}; const tab={sections:[{lines:[row1,row2]}]}; const tree=presentationIdentityTree(tab); const first=presentationIdentity(row1), second=presentationIdentity(row2); assert.notStrictEqual(first,second); tab.sections[0].lines.reverse(); assert.strictEqual(presentationIdentity(row1),first); const duplicate=JSON.parse(JSON.stringify(row1)); assert.notStrictEqual(presentationIdentity(duplicate),first); const restored=JSON.parse(JSON.stringify({sections:[{lines:[row1,row2]}]})); attachPresentationIdentityTree(restored,tree); assert.strictEqual(presentationIdentity(restored.sections[0].lines[0]),first); assert(!JSON.stringify(tab).includes('token')); resetPresentationIdentities(); assert.notStrictEqual(presentationIdentity(row1),first);`);
+(async()=>{
+ ctx.FretFlow.pdfJsReady=Promise.resolve();let resolve;ctx.window.pdfjsLib={getDocument:()=>({promise:new Promise(r=>resolve=r)})};
+ const file={name:'new.pdf',arrayBuffer:async()=>new Uint8Array([1,2,3]).buffer};
+ let promise=ctx.readPdf(file);await new Promise(r=>setImmediate(r));resolve({numPages:5});await promise;assert.equal(ctx.record.pageCount,5);assert.equal(ctx.record.fileName,'new.pdf');
+ promise=ctx.readPdf({ ...file, name:'replacement.pdf' });await new Promise(r=>setImmediate(r));resolve({numPages:9});await promise;assert.equal(ctx.record.pageCount,9);assert.equal(ctx.record.fileName,'replacement.pdf');
+ let before=JSON.stringify(ctx.record);promise=ctx.readPdf(file);await new Promise(r=>setImmediate(r));ctx.activeKind='native';resolve({numPages:3});await promise;assert.equal(JSON.stringify(ctx.record),before);
+ ctx.activeKind='pdf';promise=ctx.readPdf(file);await new Promise(r=>setImmediate(r));const oldProject=ctx.projectData;ctx.projectData={...oldProject};resolve({numPages:4});await promise;assert.equal(JSON.stringify(ctx.record),before);ctx.projectData=oldProject;
+ promise=ctx.readPdf(file);await new Promise(r=>setImmediate(r));await ctx.readPdf(null);resolve({numPages:4});await promise;assert.equal(JSON.stringify(ctx.record),before);
+ ctx.activeKind='pdf';ctx.window.pdfjsLib.getDocument=()=>({promise:Promise.reject(Error('bad'))});await ctx.readPdf(file);await ctx.readPdf(null);assert.equal(JSON.stringify(ctx.record),before);
+ let finishPreview;ctx.document.createElement=()=>({appendChild(){}});ctx.FretFlowApp=function(){};ctx.FretFlowApp.prototype.getPdfDocument=()=>new Promise(r=>finishPreview=r);ctx.FretFlowApp.prototype.paginate=tab=>{ctx.previewCount=tab.source.pageCount;return []};
+ vm.runInContext(between('FretFlow.renderPdfRecordPreview =','FretFlow.FretFlowApp ='),ctx);
+ ctx.record.data='AQID';ctx.record.pageCount=6;const preview=ctx.FretFlow.renderPdfRecordPreview(ctx.record);ctx.record.pageCount=8;finishPreview({numPages:2});await preview;assert.equal(ctx.record.pageCount,8);assert.equal(ctx.previewCount,2);
+ const preview2=ctx.FretFlow.renderPdfRecordPreview(ctx.record);finishPreview({numPages:20});await preview2;assert.equal(ctx.record.pageCount,8);assert.equal(ctx.previewCount,20);
+ assert(!between('function pdfEditor(r)','// Phase B infrastructure').includes('type="number"'));
+ ctx.record.pageCount=undefined;const preview3=ctx.FretFlow.renderPdfRecordPreview(ctx.record);finishPreview({numPages:3});await preview3;assert.equal(ctx.previewCount,3);assert.equal(ctx.record.pageCount,undefined);
+ const renderMethod=between('  async renderPdfPage(tab, pageNumber, canvas, status) {','  left(f)');
+ vm.runInContext('class PdfRenderHarness { '+renderMethod+' }; this.PdfRenderHarness=PdfRenderHarness;',ctx);
+ let requested=[];const renderer=new ctx.PdfRenderHarness();renderer.getPdfDocument=async()=>({numPages:2,getPage:async n=>{requested.push(n);throw Error('stop')}});renderer.allowDetachedPdfRender=true;
+ await renderer.renderPdfPage({},3,{},{});await renderer.renderPdfPage({},0,{},{});assert.deepEqual(requested,[]);
+ const viewerMethod=between('  openWithState(tab, state = null) {','  refresh() {');
+ ctx.location={hash:''};ctx.window.innerWidth=100;ctx.window.innerHeight=200;ctx.window.scrollTo=()=>{};ctx.requestAnimationFrame=()=>{};ctx.document.getElementById=()=>({style:{}});
+ vm.runInContext('class ViewerHarness { '+viewerMethod+' }; this.ViewerHarness=ViewerHarness;',ctx);
+ const viewer=new ctx.ViewerHarness(), source={type:'pdf',pageCount:100},viewerTab={id:'legacy',source};let finishViewer;
+ viewer.app={paginate:tab=>Array.from({length:tab.source.pageCount},(_,i)=>i),getPdfDocument:()=>new Promise(r=>finishViewer=r)};
+ for(const name of ['resetUserZoom','updateViewerChrome','updateOverflowMenu','showToolbar','render','setVerticalPanPosition'])viewer[name]=()=>{};
+ viewer.openWithState(viewerTab);assert.equal(viewer.pages.length,1);finishViewer({numPages:3});await new Promise(r=>setImmediate(r));assert.equal(viewer.pages.length,3);
+ viewer.openWithState(viewerTab);const stale=finishViewer;viewer.activeTab={id:'other'};stale({numPages:8});await new Promise(r=>setImmediate(r));assert.equal(viewer.pages.length,1);
+ console.log('Phase A: metadata, identity and asynchronous PDF harness passed');
+})().catch(e=>{console.error(e);process.exitCode=1});
