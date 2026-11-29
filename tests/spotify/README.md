@@ -11,6 +11,8 @@ node tests/spotify/sync_controller.js --check
 node tests/spotify/self_contained.js
 node tests/spotify/unified_controller.js
 node tests/spotify/migrated_behaviors.js
+node tests/spotify/inactive_startup.js
+node tests/spotify/browser_timer_receiver.js
 node tests/spotify/integration.js
 node tests/spotify/recovery.js
 node tests/spotify/diagnostics.js
@@ -33,3 +35,5 @@ The B1 regression covers external track, device and pause changes before loop di
 After editing the canonical controller, run `node tests/spotify/sync_controller.js` to update its inline copy in `FretFlow.html`; the `--check` command above detects drift. Do not edit the generated inline copy directly.
 
 `recovery.js` exercises the production connection action, refresh, device and HTTP failure handling with mocked Spotify responses. Diagnostics include endpoint categories, status codes, authentication and device availability, and controller failure classifications; request bodies and credentials are not recorded.
+
+Inactive startup tests exercise explicit Play discovery, deterministic eligibility, supersession, activation and guarded authentication retry. The integration harness also exercises discovery through the production HTTP adapter. These simulations do not verify Android or Web Player behavior.

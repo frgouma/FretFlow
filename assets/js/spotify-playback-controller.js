@@ -111,8 +111,9 @@
       this.log('observation', {generation:token.generation, playing:!!obs.playing, positionMs:Math.round(obs.positionMs || 0)});
       const activeCommand = this.running && this.command && this.command.operation === this.desired?.id;
       const changed = previous && (previous.deviceId !== obs.deviceId || previous.trackId !== obs.trackId);
+      const expectedActivation = activeCommand && this.command.startupDeviceId && !previous.deviceId && obs.deviceId === this.command.startupDeviceId && obs.trackId === this.context.trackId;
       const expectedTrackChange = activeCommand && this.command.expectTrackChange && previous.deviceId === obs.deviceId && obs.trackId === this.context.trackId;
-      if (changed && activeCommand && token.requestedAt >= this.command.dispatchedAt && !expectedTrackChange) {
+      if (changed && activeCommand && token.requestedAt >= this.command.dispatchedAt && !expectedTrackChange && !expectedActivation) {
         this.desired.cancelled = true; this.protection = null; this.state = 'uncertain'; this.unknownEffect = true; this.freezeAtObservation(); this.log('external-change');
         return true;
       }
@@ -158,7 +159,7 @@
       if (!this.current(op)) return false;
       if (this.clock.now() < this.cooldownUntil) throw Object.assign(new Error('rate limited'), {kind:'rate-limit', outcome:'not-sent'});
       const dispatchedAt = this.clock.now();
-      this.command = {operation:op.id, name, dispatchedAt, expectTrackChange:name === 'playTrack'};
+      this.command = {operation:op.id, name, dispatchedAt, expectTrackChange:name === 'playTrack', startupDeviceId:name === 'playTrack' ? op.startupDeviceId : null};
       this.log('dispatch', {operation:op.id, command:name});
       try {
         let response = await this.bounded(this.api.command(name, args));
@@ -172,7 +173,14 @@
           if (!refreshed) throw Object.assign(new Error('authentication failed'), {kind:'auth', status:401});
           const state = await this.observe();
           if (!this.current(op)) return false;
-          if (!state || state.deviceId !== args.deviceId || state.restricted) throw Object.assign(new Error('device changed'), {kind:'device'});
+          if (op.startupDeviceId && name === 'playTrack' && !state?.deviceId && !state?.restricted) {
+            const devices = await this.availableDevices();
+            if (!this.current(op)) return false;
+            if (!devices.some(device => device.id === args.deviceId)) throw Object.assign(new Error('device unavailable'), {kind:'device', outcome:'not-sent'});
+            const latest = await this.observe();
+            if (!this.current(op)) return false;
+            if (!latest || latest.restricted || (latest.deviceId && latest.deviceId !== args.deviceId)) throw Object.assign(new Error('device changed'), {kind:latest?.restricted ? 'restricted' : 'device', outcome:'not-sent'});
+          } else if (!state || state.deviceId !== args.deviceId || state.restricted) throw Object.assign(new Error('device changed'), {kind:state?.restricted ? 'restricted' : 'device'});
           if (op.source === 'loop' && (state.trackId !== op.context.trackId || !state.playing || this.clock.now() - state.requestedAt > this.verifyIntervalMs)) throw Object.assign(new Error('playback changed'), {kind:'uncertain'});
           this.command.dispatchedAt = this.clock.now();
           this.log('dispatch', {operation:op.id, command:name});
@@ -203,6 +211,12 @@
       this.unknownEffect = true;
       throw Object.assign(new Error('unconfirmed'), {kind:'uncertain'});
     }
+    async availableDevices() {
+      if (typeof this.api.availableDevices !== 'function') return [];
+      const result = await this.bounded(this.api.availableDevices());
+      if (!result || !Array.isArray(result.devices)) throw Object.assign(new Error('invalid devices response'), {kind:'device', outcome:'not-sent'});
+      return result.devices.filter(device => device && typeof device.id === 'string' && device.id.trim() && device.is_restricted === false);
+    }
     async execute(op) {
       let obs = await this.observe();
       if (!this.current(op)) return;
@@ -213,8 +227,21 @@
         if (this.state === 'uncertain') this.anchor.playing = false;
         return;
       }
-      if (!obs || !obs.deviceId || obs.restricted) throw Object.assign(new Error('device unavailable'), {kind:obs?.restricted ? 'restricted' : 'device', outcome:'not-sent'});
-      const deviceId = obs.deviceId;
+      if (obs?.restricted) throw Object.assign(new Error('device restricted'), {kind:'restricted', outcome:'not-sent'});
+      let deviceId = obs?.deviceId;
+      if (!deviceId && op.source === 'user' && op.reason === 'play' && op.playing) {
+        const devices = await this.availableDevices();
+        if (!this.current(op)) return;
+        if (devices.length > 1) throw Object.assign(new Error('multiple devices'), {kind:'multiple-devices', outcome:'not-sent'});
+        if (!devices.length) throw Object.assign(new Error('device unavailable'), {kind:'device', outcome:'not-sent'});
+        deviceId = devices[0].id;
+        obs = await this.observe();
+        if (!this.current(op)) return;
+        if (obs?.restricted) throw Object.assign(new Error('device restricted'), {kind:'restricted', outcome:'not-sent'});
+        if (!obs || obs.deviceId) throw Object.assign(new Error('device changed'), {kind:'device', outcome:'not-sent'});
+        op.startupDeviceId = deviceId;
+      }
+      if (!obs || !deviceId) throw Object.assign(new Error('device unavailable'), {kind:'device', outcome:'not-sent'});
       // Pause addresses the current external playback, even when another tab is selected.
       if (obs.trackId !== op.context.trackId && !op.playing && op.position.mode === 'retain') {
         if (obs.playing && !await this.mutate(op, 'pause', {deviceId}, s => s.deviceId === deviceId && !s.playing)) return;
@@ -224,14 +251,14 @@
       const same = () => this.observed?.trackId === op.context.trackId && this.observed?.deviceId === deviceId;
       const positionMatches = s => Math.abs(s.positionMs - op.position.ms) <= this.toleranceMs + (s.playing ? Math.max(0, s.receivedAt - this.command.dispatchedAt) : 0);
       const commands = [];
-      if (obs.trackId !== op.context.trackId) {
+      if (op.startupDeviceId || obs.trackId !== op.context.trackId) {
         if (!op.playing) throw Object.assign(new Error('track not loaded'), {kind:'device'});
         commands.push('playTrack');
       }
       if (op.position.mode === 'absolute') commands.push('seek');
       if (op.playing) commands.push('resume-if-paused'); else commands.push('pause-if-playing');
       this.log('plan', {operation:op.id, command:commands.join(',')});
-      if (obs.trackId !== op.context.trackId) {
+      if (op.startupDeviceId || obs.trackId !== op.context.trackId) {
         if (!await this.mutate(op, 'playTrack', {deviceId, trackUri:op.context.trackUri}, s => s.deviceId === deviceId && s.trackId === op.context.trackId && s.playing)) return;
       }
       if (op.position.mode === 'absolute') {

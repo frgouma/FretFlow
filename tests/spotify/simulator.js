@@ -19,6 +19,7 @@ class Clock {
 class SpotifySimulator {
   constructor(clock) {
     this.clock = clock; this.remote = {trackId:'other', deviceId:'device', playing:false, positionMs:0, timestamp:0, restricted:false};
+    this.devices = []; this.discoveryOptions = []; this.discoveries = 0;
     this.anchorAt = clock.now(); this.commands = []; this.commandOptions = []; this.observationOptions = []; this.refreshOptions = []; this.refreshes = 0; this.observations = 0;
   }
   progress() { return this.remote.positionMs + (this.remote.playing ? this.clock.now()-this.anchorAt : 0); }
@@ -26,6 +27,7 @@ class SpotifySimulator {
   command(name, args) {
     const opt = this.commandOptions.shift() || {}; this.commands.push({name, args, at:this.clock.now()});
     if (!opt.neverApply && !opt.status && (!opt.network || opt.applyOnNetworkFailure)) this.clock.setTimeout(() => {
+      if (!this.remote.deviceId && name === 'playTrack' && this.devices.some(d => d.id === args.deviceId && d.is_restricted === false)) this.change({deviceId:args.deviceId});
       if (this.remote.deviceId !== args.deviceId) return;
       if (name === 'playTrack') this.change({trackId:args.trackUri.split(':').pop(), playing:true, positionMs:0, timestamp:this.clock.now()});
       if (name === 'seek') this.change({positionMs:args.positionMs, timestamp:this.clock.now()});
@@ -36,6 +38,10 @@ class SpotifySimulator {
       if (opt.neverSettle) return;
       this.clock.setTimeout(() => opt.network ? reject(new Error('network')) : resolve({status:opt.status || 204, retryAfterMs:opt.retryAfterMs}), opt.responseDelay || 0);
     });
+  }
+  availableDevices() {
+    const opt = this.discoveryOptions.shift() || {}; this.discoveries++;
+    return new Promise((resolve, reject) => this.clock.setTimeout(() => opt.status ? reject(Object.assign(new Error('discovery failed'), {kind:'http', status:opt.status, outcome:'not-sent'})) : resolve(opt.response || {devices:this.devices.map(d => ({...d}))}), opt.delay || 0));
   }
   refreshAuth() {
     const opt = this.refreshOptions.shift() || {}; this.refreshes++;

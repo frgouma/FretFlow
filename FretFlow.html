@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FretFlow 4.8.0</title>
+<title>FretFlow 4.9.0</title>
 <script id="fretflow-pdfjs-loader">
 /* PDF.js 3.11.174: prefer the pinned CDN and fall back to the colocated copy. */
 (function(global){
@@ -1148,7 +1148,7 @@ header button{white-space:nowrap}.dev-only{display:none!important}
 </style>
 </head>
 <body data-application-mode="launcher">
-<main class="home application-launcher" data-view="ApplicationLauncher" id="applicationLauncher"><div class="shell"><section class="hero"><span class="badge">FretFlow 4.8.0</span><div class="hero-title-row"><h1>FretFlow</h1><button class="hero-fullscreen" id="launcherFullscreen" type="button" aria-label="Volledig scherm" title="Volledig scherm"></button></div><p>Laad, open of pas een gitaarmap aan.</p></section><p class="launcher-status" id="launcherProjectStatus">Geen gitaarmap geladen</p><section class="category-grid" id="launcherActions"><button class="category-card system-card" data-component="HomeSystemTile" id="launcherLoad" type="button"><h2>Gitaarmap laden</h2><p>Laad een .fret-werkdocument of importeer een bestaande FretFlow HTML-gitaarmap.</p></button><div class="category-card system-card launcher-loaded" data-component="HomeSystemTile" id="launcherLoaded" hidden><h2>Gitaarmap openen</h2><div class="launcher-tile-actions"><button type="button" id="launcherOpenCurrent">Huidige gitaarmap openen</button><button type="button" id="launcherLoadOther">Andere gitaarmap laden</button></div></div><button class="category-card system-card" data-component="HomeSystemTile" id="launcherNew" type="button"><h2>Nieuwe gitaarmap</h2><p>Maak een nieuwe gitaarmap in de Editor.</p></button><a class="category-card system-card" data-component="HomeSystemTile" href="https://frgouma.github.io/FretFlow/#faq"><h2>Hulp &amp; FAQ</h2><p>Vind hulp en antwoorden op veelgestelde vragen over FretFlow.</p></a></section><div class="hint">FretFlow — vibecoded by Cunyo with GPT-5.6 Sol · © 2026 Cunyo</div></div></main>
+<main class="home application-launcher" data-view="ApplicationLauncher" id="applicationLauncher"><div class="shell"><section class="hero"><span class="badge">FretFlow 4.9.0</span><div class="hero-title-row"><h1>FretFlow</h1><button class="hero-fullscreen" id="launcherFullscreen" type="button" aria-label="Volledig scherm" title="Volledig scherm"></button></div><p>Laad, open of pas een gitaarmap aan.</p></section><p class="launcher-status" id="launcherProjectStatus">Geen gitaarmap geladen</p><section class="category-grid" id="launcherActions"><button class="category-card system-card" data-component="HomeSystemTile" id="launcherLoad" type="button"><h2>Gitaarmap laden</h2><p>Laad een .fret-werkdocument of importeer een bestaande FretFlow HTML-gitaarmap.</p></button><div class="category-card system-card launcher-loaded" data-component="HomeSystemTile" id="launcherLoaded" hidden><h2>Gitaarmap openen</h2><div class="launcher-tile-actions"><button type="button" id="launcherOpenCurrent">Huidige gitaarmap openen</button><button type="button" id="launcherLoadOther">Andere gitaarmap laden</button></div></div><button class="category-card system-card" data-component="HomeSystemTile" id="launcherNew" type="button"><h2>Nieuwe gitaarmap</h2><p>Maak een nieuwe gitaarmap in de Editor.</p></button><a class="category-card system-card" data-component="HomeSystemTile" href="https://frgouma.github.io/FretFlow/#faq"><h2>Hulp &amp; FAQ</h2><p>Vind hulp en antwoorden op veelgestelde vragen over FretFlow.</p></a></section><div class="hint">FretFlow — vibecoded by Cunyo with GPT-5.6 Sol · © 2026 Cunyo</div></div></main>
 <input hidden type="file" id="projectFile">
 <div id="applicationViewer" hidden></div>
 <div id="builderApp" hidden>
@@ -1331,8 +1331,9 @@ header button{white-space:nowrap}.dev-only{display:none!important}
       this.log('observation', {generation:token.generation, playing:!!obs.playing, positionMs:Math.round(obs.positionMs || 0)});
       const activeCommand = this.running && this.command && this.command.operation === this.desired?.id;
       const changed = previous && (previous.deviceId !== obs.deviceId || previous.trackId !== obs.trackId);
+      const expectedActivation = activeCommand && this.command.startupDeviceId && !previous.deviceId && obs.deviceId === this.command.startupDeviceId && obs.trackId === this.context.trackId;
       const expectedTrackChange = activeCommand && this.command.expectTrackChange && previous.deviceId === obs.deviceId && obs.trackId === this.context.trackId;
-      if (changed && activeCommand && token.requestedAt >= this.command.dispatchedAt && !expectedTrackChange) {
+      if (changed && activeCommand && token.requestedAt >= this.command.dispatchedAt && !expectedTrackChange && !expectedActivation) {
         this.desired.cancelled = true; this.protection = null; this.state = 'uncertain'; this.unknownEffect = true; this.freezeAtObservation(); this.log('external-change');
         return true;
       }
@@ -1378,7 +1379,7 @@ header button{white-space:nowrap}.dev-only{display:none!important}
       if (!this.current(op)) return false;
       if (this.clock.now() < this.cooldownUntil) throw Object.assign(new Error('rate limited'), {kind:'rate-limit', outcome:'not-sent'});
       const dispatchedAt = this.clock.now();
-      this.command = {operation:op.id, name, dispatchedAt, expectTrackChange:name === 'playTrack'};
+      this.command = {operation:op.id, name, dispatchedAt, expectTrackChange:name === 'playTrack', startupDeviceId:name === 'playTrack' ? op.startupDeviceId : null};
       this.log('dispatch', {operation:op.id, command:name});
       try {
         let response = await this.bounded(this.api.command(name, args));
@@ -1392,7 +1393,14 @@ header button{white-space:nowrap}.dev-only{display:none!important}
           if (!refreshed) throw Object.assign(new Error('authentication failed'), {kind:'auth', status:401});
           const state = await this.observe();
           if (!this.current(op)) return false;
-          if (!state || state.deviceId !== args.deviceId || state.restricted) throw Object.assign(new Error('device changed'), {kind:'device'});
+          if (op.startupDeviceId && name === 'playTrack' && !state?.deviceId && !state?.restricted) {
+            const devices = await this.availableDevices();
+            if (!this.current(op)) return false;
+            if (!devices.some(device => device.id === args.deviceId)) throw Object.assign(new Error('device unavailable'), {kind:'device', outcome:'not-sent'});
+            const latest = await this.observe();
+            if (!this.current(op)) return false;
+            if (!latest || latest.restricted || (latest.deviceId && latest.deviceId !== args.deviceId)) throw Object.assign(new Error('device changed'), {kind:latest?.restricted ? 'restricted' : 'device', outcome:'not-sent'});
+          } else if (!state || state.deviceId !== args.deviceId || state.restricted) throw Object.assign(new Error('device changed'), {kind:state?.restricted ? 'restricted' : 'device'});
           if (op.source === 'loop' && (state.trackId !== op.context.trackId || !state.playing || this.clock.now() - state.requestedAt > this.verifyIntervalMs)) throw Object.assign(new Error('playback changed'), {kind:'uncertain'});
           this.command.dispatchedAt = this.clock.now();
           this.log('dispatch', {operation:op.id, command:name});
@@ -1423,6 +1431,12 @@ header button{white-space:nowrap}.dev-only{display:none!important}
       this.unknownEffect = true;
       throw Object.assign(new Error('unconfirmed'), {kind:'uncertain'});
     }
+    async availableDevices() {
+      if (typeof this.api.availableDevices !== 'function') return [];
+      const result = await this.bounded(this.api.availableDevices());
+      if (!result || !Array.isArray(result.devices)) throw Object.assign(new Error('invalid devices response'), {kind:'device', outcome:'not-sent'});
+      return result.devices.filter(device => device && typeof device.id === 'string' && device.id.trim() && device.is_restricted === false);
+    }
     async execute(op) {
       let obs = await this.observe();
       if (!this.current(op)) return;
@@ -1433,8 +1447,21 @@ header button{white-space:nowrap}.dev-only{display:none!important}
         if (this.state === 'uncertain') this.anchor.playing = false;
         return;
       }
-      if (!obs || !obs.deviceId || obs.restricted) throw Object.assign(new Error('device unavailable'), {kind:obs?.restricted ? 'restricted' : 'device', outcome:'not-sent'});
-      const deviceId = obs.deviceId;
+      if (obs?.restricted) throw Object.assign(new Error('device restricted'), {kind:'restricted', outcome:'not-sent'});
+      let deviceId = obs?.deviceId;
+      if (!deviceId && op.source === 'user' && op.reason === 'play' && op.playing) {
+        const devices = await this.availableDevices();
+        if (!this.current(op)) return;
+        if (devices.length > 1) throw Object.assign(new Error('multiple devices'), {kind:'multiple-devices', outcome:'not-sent'});
+        if (!devices.length) throw Object.assign(new Error('device unavailable'), {kind:'device', outcome:'not-sent'});
+        deviceId = devices[0].id;
+        obs = await this.observe();
+        if (!this.current(op)) return;
+        if (obs?.restricted) throw Object.assign(new Error('device restricted'), {kind:'restricted', outcome:'not-sent'});
+        if (!obs || obs.deviceId) throw Object.assign(new Error('device changed'), {kind:'device', outcome:'not-sent'});
+        op.startupDeviceId = deviceId;
+      }
+      if (!obs || !deviceId) throw Object.assign(new Error('device unavailable'), {kind:'device', outcome:'not-sent'});
       // Pause addresses the current external playback, even when another tab is selected.
       if (obs.trackId !== op.context.trackId && !op.playing && op.position.mode === 'retain') {
         if (obs.playing && !await this.mutate(op, 'pause', {deviceId}, s => s.deviceId === deviceId && !s.playing)) return;
@@ -1444,14 +1471,14 @@ header button{white-space:nowrap}.dev-only{display:none!important}
       const same = () => this.observed?.trackId === op.context.trackId && this.observed?.deviceId === deviceId;
       const positionMatches = s => Math.abs(s.positionMs - op.position.ms) <= this.toleranceMs + (s.playing ? Math.max(0, s.receivedAt - this.command.dispatchedAt) : 0);
       const commands = [];
-      if (obs.trackId !== op.context.trackId) {
+      if (op.startupDeviceId || obs.trackId !== op.context.trackId) {
         if (!op.playing) throw Object.assign(new Error('track not loaded'), {kind:'device'});
         commands.push('playTrack');
       }
       if (op.position.mode === 'absolute') commands.push('seek');
       if (op.playing) commands.push('resume-if-paused'); else commands.push('pause-if-playing');
       this.log('plan', {operation:op.id, command:commands.join(',')});
-      if (obs.trackId !== op.context.trackId) {
+      if (op.startupDeviceId || obs.trackId !== op.context.trackId) {
         if (!await this.mutate(op, 'playTrack', {deviceId, trackUri:op.context.trackUri}, s => s.deviceId === deviceId && s.trackId === op.context.trackId && s.playing)) return;
       }
       if (op.position.mode === 'absolute') {
@@ -1947,7 +1974,7 @@ FretFlow.starterChordData = () => {
   return FretFlow.normalizeChordLibrary(library);
 };
 FretFlow.CURRENT_SCHEMA = "20";
-FretFlow.BUILDER_VERSION = "4.8.0";
+FretFlow.BUILDER_VERSION = "4.9.0";
 FretFlow.youtubeVideoId = function(value) {
   try {
     const url = new URL(String(value || "").trim());
@@ -2312,6 +2339,7 @@ class SpotifyPractice {
 
     this.controller = new FretFlowSpotifyPlaybackController({api:{
       observe: () => this.controllerObserve(),
+      availableDevices: () => this.api("/me/player/devices", true, false),
       command: (name, args) => this.controllerCommand(name, args),
       refreshAuth: async () => Boolean(await this.refreshToken())
     }});
@@ -2994,7 +3022,8 @@ class SpotifyPractice {
       this.showStatus(this.authErrorMessage || "Spotify koppelen", true); this.playbackStatus = true;
     } else if (!this.authPromise && snap.state === "uncertain" && !recovered) {
       let message = "Spotify-status onzeker";
-      if (failure?.kind === "device" || failure?.status === 404) message = "Geen actief Spotify-apparaat. Start muziek in Spotify en probeer opnieuw.";
+      if (failure?.kind === "multiple-devices") message = "Kies een apparaat via Spotify Connect en probeer opnieuw.";
+      else if (failure?.kind === "device" || failure?.status === 404) message = "Spotify toont geen beschikbaar apparaat. Open Spotify op een apparaat en probeer opnieuw.";
       else if (failure?.kind === "restricted") message = "Spotify-apparaat beperkt. Kies een ondersteund apparaat.";
       else if (failure?.status === 403) message = "Spotify weigert bediening. Controleer Premium en apparaat.";
       else if (failure?.kind === "rate-limit" || failure?.status === 429) message = "Spotify tijdelijk beperkt. Wacht en probeer opnieuw.";
@@ -6409,7 +6438,7 @@ FretFlow.initApp();
      ======================================================================= -->
 <script id="fretflow-builder-runtime">
 /* ============================================================================
-   FRETFLOW 4.8.0 BUILDER — SOURCE INDEX
+   FRETFLOW 4.9.0 BUILDER — SOURCE INDEX
 
    1. Integrated project state and dataset registry
    2. Project metadata, groups and system-page editor
@@ -6585,8 +6614,8 @@ function setApplicationMode(mode,{scrollTop=0}={}){
   applicationViewer.hidden=mode!=='viewer';
   builderApp.hidden=mode!=='builder';
   if(enteringBuilder)initializeEditorWorkspace();
-  if(mode==='launcher'){document.title='FretFlow 4.8.0';updateLauncherProjectStatus()}
-  if(mode==='builder')document.title='FretFlow Editor 4.8.0';
+  if(mode==='launcher'){document.title='FretFlow 4.9.0';updateLauncherProjectStatus()}
+  if(mode==='builder')document.title='FretFlow Editor 4.9.0';
   restoreApplicationScroll(scrollTop);
 }
 function activeProjectName(){return projectData?.project?.title||activeProjectSourceName||'FretFlow'}
@@ -8038,7 +8067,7 @@ function projectSchemaWarning(raw){
 function assertSupportedSchema(raw){
   const schema=projectSchema(raw);
   if(!schema)throw new Error('Deze gitaarmap bevat geen herkenbare schemaVersion.');
-  if(!['10B','11','12','13','14','15','16','17','18','19',CURRENT_SCHEMA].includes(schema) && !(/^\d+$/.test(schema) && Number(schema)>Number(CURRENT_SCHEMA)))throw new Error(`Deze gitaarmap gebruikt schema ${schema}. FretFlow 4.8.0 ondersteunt schema 10B, 11, 12, 13, 14, 15, 16, 17, 18, 19 en ${CURRENT_SCHEMA}. Open een nieuwer schema met een nieuwere FretFlow-versie.`);
+  if(!['10B','11','12','13','14','15','16','17','18','19',CURRENT_SCHEMA].includes(schema) && !(/^\d+$/.test(schema) && Number(schema)>Number(CURRENT_SCHEMA)))throw new Error(`Deze gitaarmap gebruikt schema ${schema}. FretFlow 4.9.0 ondersteunt schema 10B, 11, 12, 13, 14, 15, 16, 17, 18, 19 en ${CURRENT_SCHEMA}. Open een nieuwer schema met een nieuwere FretFlow-versie.`);
 }
 function migrateProjectToCurrent(raw){
   assertSupportedSchema(raw);

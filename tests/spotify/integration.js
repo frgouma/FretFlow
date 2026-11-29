@@ -20,6 +20,7 @@ const state = {track:'other', device:'PrivateDeviceID', playing:false, position:
 const requests = [];
 let holdPoll = null, pollRelease = null, rejectMutation = 0, holdRefresh = false, refreshRelease;
 let holdMetadata = false, metadataRelease;
+let availableDevices = [];
 const response = (status, data) => ({ok:status < 400, status, headers:{get(){return null;}}, text:async()=>data == null ? '' : JSON.stringify(data)});
 const fetch = async (url, options={}) => {
   const u = new URL(url), method = options.method || 'GET';
@@ -27,12 +28,14 @@ const fetch = async (url, options={}) => {
   if (u.hostname === 'accounts.spotify.com') { if (holdRefresh) await new Promise(resolve => {refreshRelease = resolve;}); return response(200,{access_token:'new-secret',expires_in:3600}); }
   if (u.pathname.startsWith('/v1/tracks/')) { if (holdMetadata) { holdMetadata=false; await new Promise(resolve => {metadataRelease=resolve;}); } return response(200,{duration_ms:100000}); }
   if (method === 'PUT' && rejectMutation) { const status=rejectMutation; rejectMutation=0; return response(status,{}); }
+  if (u.pathname === '/v1/me/player/devices' && method === 'GET') return response(200,{devices:availableDevices});
+  if (u.pathname === '/v1/me/player' && method === 'GET' && !state.device) return response(204);
   if (u.pathname === '/v1/me/player' && method === 'GET') {
     const copy = {item:{id:state.track}, device:{id:state.device,is_active:true}, is_playing:state.playing, progress_ms:state.position};
     if (holdPoll) { holdPoll = false; await new Promise(resolve => {pollRelease = resolve;}); }
     return response(200,copy);
   }
-  if (u.pathname.endsWith('/play')) { if(options.body) state.track=JSON.parse(options.body).uris[0].split(':').pop(); state.playing=true; }
+  if (u.pathname.endsWith('/play')) { if (!state.device) state.device=u.searchParams.get('device_id'); if(options.body) state.track=JSON.parse(options.body).uris[0].split(':').pop(); state.playing=true; }
   if (u.pathname.endsWith('/pause')) state.playing=false;
   if (u.pathname.endsWith('/seek')) state.position=Number(u.searchParams.get('position_ms'));
   return response(204);
@@ -123,5 +126,14 @@ const event = (x,id='practicePlayhead') => ({pointerId:1,clientX:x,preventDefaul
   const oldPlays=requests.filter(r=>r.method==='PUT' && r.path.endsWith('/play')).length;
   elements.get('practicePlay').click(); holdRefresh=false; refreshRelease(); await settle();
   assert.equal(requests.filter(r=>r.method==='PUT' && r.path.endsWith('/play')).length,oldPlays);
-  practice.hide(); console.log('Spotify integration: 19 interaction checks passed');
+  // Exercise the real authenticated discovery adapter and targeted URI-bearing play.
+  state.device=null; state.track=null; state.playing=false; availableDevices=[{id:'IdleDevice',is_restricted:false}];
+  practice.open({id:'idle',spotifyUrl:'spotify:track:idletrack'}); await new Promise(r=>setTimeout(r,20));
+  const start=requests.length; elements.get('practicePlay').click(); await settle();
+  const startup=requests.slice(start);
+  assert.equal(startup.filter(r=>r.path==='/v1/me/player/devices').length,1);
+  const writes=startup.filter(r=>r.method==='PUT'); assert.equal(writes.length,1);
+  assert.equal(writes[0].path,'/v1/me/player/play'); assert.equal(writes[0].query.get('device_id'),'IdleDevice');
+  assert.deepEqual(writes[0].body,{uris:['spotify:track:idletrack']}); assert.equal(practice.controller.snapshot().state,'playing');
+  practice.hide(); console.log('Spotify integration: 20 interaction checks passed');
 })().catch(e=>{practice.hide(); console.error(e); process.exitCode=1;});
