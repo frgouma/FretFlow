@@ -6952,7 +6952,7 @@ function commitCurrentProjectMetadata(){
 function updateProjectGroup(index,key,value){const group=projectGroups()[index];if(!group)return;group[key]=value;renderProjectPreview()}
 function moveProjectGroup(index,delta){const pending=preserveProjectMetadataForm(),groups=projectGroups(),next=index+delta;if(next<0||next>=groups.length)return;[groups[index],groups[next]]=[groups[next],groups[index]];render();restoreProjectMetadataForm(pending)}
 function addProjectGroup(){const pending=preserveProjectMetadataForm(),input=document.getElementById('newProjectGroupName'),title=String(input?.value||'').trim();if(!title){input?.focus();return}let base=FretFlow.slug(title)||'groep',id=base,n=2;while(projectGroups().some(group=>group.id===id))id=`${base}-${n++}`;projectGroups().push({id,title,description:''});render();restoreProjectMetadataForm(pending)}
-function deleteProjectGroup(index){const pending=preserveProjectMetadataForm(),group=projectGroups()[index];if(!group)return;const used=[...projectData.nativeTabs,...projectData.pdfTabs].filter(record=>(record.groups||[]).includes(group.id)).length;if(!confirm(`Groep “${group.title}” verwijderen?${used?` De koppeling wordt bij ${used} tab(s) verwijderd.`:''}`))return;for(const record of [...projectData.nativeTabs,...projectData.pdfTabs])record.groups=(record.groups||[]).filter(id=>id!==group.id);projectGroups().splice(index,1);render();restoreProjectMetadataForm(pending)}
+function deleteProjectGroup(index){const pending=preserveProjectMetadataForm(),group=projectGroups()[index];if(!group)return;const used=[...projectData.nativeTabs,...projectData.pdfTabs].filter(record=>(record.groups||[]).includes(group.id)).length;if(!confirm(`Groep “${group.title}” verwijderen?${used?` De koppeling wordt bij ${used} tab(s) verwijderd.`:''}`))return;for(const record of [...projectData.nativeTabs,...projectData.pdfTabs]){const before=record.groups,next=(before||[]).filter(id=>id!==group.id);record.groups=next;if(!Array.isArray(before)||next.length!==before.length)invalidateRecordHistory(record,[])}projectGroups().splice(index,1);render();restoreProjectMetadataForm(pending)}
 function updateChordLibrarySystemPage(key,value){const page=chordLibrarySystemPage();page[key]=value;renderProjectPreview()}
 function groupAssignmentEditor(selected=[]){const set=new Set(selected||[]);const groups=projectGroups();return groups.length?`<div class="group-assignment">${groups.map(group=>`<label class="group-check"><input type="checkbox" name="metaGroups" value="${esc(group.id)}" ${set.has(group.id)?'checked':''}><span>${esc(group.title)}</span></label>`).join('')}</div>`:'<div class="hint">Maak eerst onder Project een groep aan.</div>'}
 function ampPresetValueEditor(preset,presetIndex,field){
@@ -7368,6 +7368,16 @@ const riffHistory={record:null,undo:[],redo:[],transaction:null};
 const riffSelection={record:null,measure:null,notes:new Set()};
 const riffMeasureFeedback=new WeakMap();
 let riffGroupDrag=null;
+// The current engine snapshots section lines only. A future full-record engine
+// must also invalidate for changes reported with no affected sections.
+function invalidateRecordHistory(record,sections){
+  if(!record||riffHistory.record!==record||!sections.length)return false;
+  const affected=new Set(sections);
+  if(![...riffHistory.undo,...riffHistory.redo,riffHistory.transaction].some(entry=>entry&&affected.has(entry.section)))return false;
+  riffHistory.undo=[];riffHistory.redo=[];riffHistory.transaction=null;riffGroupDrag=null;
+  if(activeKind==='native'&&get()===record)updateRiffHistoryControls();
+  return true;
+}
 // Capture live bindings separately from a snapshot's identity tree. The caller
 // supplies the tree belonging to the reconstructed data, not the current order.
 function captureNativePresentation(record){
@@ -7812,6 +7822,14 @@ function renderChordEditorPreview(){if(!chordLibraryMode||!draftChord)return;rep
 function renderChordLibraryPreview(){if(!chordCategoryMode)return;replaceEditorPreview(FretFlow.renderChordLibraryPreview(projectData.chords||{}))}
 function chordTokenReferencesId(token,id){if(token&&typeof token==='object'&&String(token.chordId||'')===String(id||''))return true;const normalized=FretFlow.normalizeChordToken(token,projectData.chords,{allowSymbols:true});return normalized?.kind==='chord'&&normalized.chordId===id}
 function chordUsages(id){const found=[];for(const tab of projectData.nativeTabs||[])for(const section of tab.sections||[]){if(section.type==='chordgrid'&&(section.chords||[]).some(token=>chordTokenReferencesId(token,id)))found.push(tab.title);if(['chordsection','songsection'].includes(section.type))for(const line of section.lines||[])for(const measure of line.measures||[])if((measure.chords||[]).some(token=>chordTokenReferencesId(token,id)))found.push(tab.title)}return [...new Set(found)]}
+function historySectionsReferencingChord(id){
+  const sections=new Set();
+  for(const entry of [...riffHistory.undo,...riffHistory.redo,riffHistory.transaction]){
+    if(!entry||entry.section?.type!=='chordsection')continue;
+    for(const snapshot of [entry.before,entry.after])if((snapshot?.lines||[]).some(line=>(line.measures||[]).some(measure=>(measure.chords||[]).some(token=>chordTokenReferencesId(token,id)))))sections.add(entry.section);
+  }
+  return sections;
+}
 function saveChord(){
   const code=String(draftChord.code||'').trim();
   if(!code){alert('Vul een akkoord in.');return}
@@ -7836,10 +7854,19 @@ function deleteChord(){
   const entry=chordById(currentChordId);if(!entry)return;
   const uses=chordUsages(currentChordId),detail=uses.length?`\nWordt gebruikt in: ${uses.join(', ')}. Deze specifieke variant wordt daar ook verwijderd.`:'';
   if(!confirm(`Akkoord ${FretFlow.chordDisplayLabel(entry,projectData.chords)} verwijderen?${detail}`))return;
+  const historySections=historySectionsReferencingChord(currentChordId),historyRecord=riffHistory.record;
   projectData.chords.chords=chordLibrary().filter(chord=>chord.id!==currentChordId);
-  for(const tab of projectData.nativeTabs||[])for(const section of tab.sections||[]){
-    if(section.type==='chordgrid')section.chords=(section.chords||[]).filter(token=>!chordTokenReferencesId(token,currentChordId));
-    if(['chordsection','songsection'].includes(section.type))for(const line of section.lines||[])for(const measure of line.measures||[])measure.chords=(measure.chords||[]).filter(token=>!chordTokenReferencesId(token,currentChordId));
+  for(const tab of projectData.nativeTabs||[]){
+    const changedSections=[];
+    for(const section of tab.sections||[]){
+      let changed=false;
+      const removeReferences=object=>{const before=object.chords,next=(before||[]).filter(token=>!chordTokenReferencesId(token,currentChordId));object.chords=next;if(!Array.isArray(before)||next.length!==before.length)changed=true};
+      if(section.type==='chordgrid')removeReferences(section);
+      if(['chordsection','songsection'].includes(section.type))for(const line of section.lines||[])for(const measure of line.measures||[])removeReferences(measure);
+      if(changed)changedSections.push(section);
+    }
+    if(tab===historyRecord)for(const section of historySections)if(!changedSections.includes(section))changedSections.push(section);
+    if(changedSections.length)invalidateRecordHistory(tab,changedSections);
   }
   currentChordId='';draftChord=null;chordLibraryMessage='';render();
 }
