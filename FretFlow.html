@@ -7368,6 +7368,49 @@ const riffHistory={record:null,undo:[],redo:[],transaction:null};
 const riffSelection={record:null,measure:null,notes:new Set()};
 const riffMeasureFeedback=new WeakMap();
 let riffGroupDrag=null;
+// Capture live bindings separately from a snapshot's identity tree. The caller
+// supplies the tree belonging to the reconstructed data, not the current order.
+function captureNativePresentation(record){
+  const bindings=new Map();let selectedMeasure=null,selectedNotes=null;
+  const capture=(object,maps)=>{
+    const token=presentationIdentity(object),values=maps.map(map=>map.has(object)?{value:map.get(object)}:null);
+    bindings.set(token,values);return token;
+  };
+  for(const section of record.sections||[]){
+    capture(section,[editorCollapseState.component]);
+    for(const line of section.lines||[]){
+      capture(line,[editorCollapseState.line]);
+      for(const measure of line.measures||[]){
+        const token=capture(measure,[editorCollapseState.measure,chordEditorState,riffMeasureFeedback]);
+        if(riffSelection.record===record&&riffSelection.measure===measure){selectedMeasure=token;selectedNotes=new Set()}
+        for(const note of measure.notes||[]){const noteToken=presentationIdentity(note);if(selectedMeasure===token&&riffSelection.notes.has(note))selectedNotes.add(noteToken)}
+      }
+    }
+  }
+  return {record,identityMap:presentationIdentityMap,bindings,selectedMeasure,selectedNotes};
+}
+function rebindNativePresentation(record,tree,state){
+  if(!state||state.record!==record||state.identityMap!==presentationIdentityMap)return false;
+  attachPresentationIdentityTree(record,tree);
+  let selectedMeasure=null,selectedNotes=new Set();
+  const bind=(object,maps)=>{
+    const token=presentationIdentity(object),values=state.bindings.get(token);
+    if(values)maps.forEach((map,index)=>{if(values[index])map.set(object,values[index].value)});
+    return token;
+  };
+  for(const section of record.sections||[]){
+    bind(section,[editorCollapseState.component]);
+    for(const line of section.lines||[]){
+      bind(line,[editorCollapseState.line]);
+      for(const measure of line.measures||[]){
+        const token=bind(measure,[editorCollapseState.measure,chordEditorState,riffMeasureFeedback]);
+        if(state.selectedMeasure===token){selectedMeasure=measure;for(const note of measure.notes||[])if(state.selectedNotes.has(presentationIdentity(note)))selectedNotes.add(note)}
+      }
+    }
+  }
+  if(state.selectedMeasure&&riffSelection.record===record){riffSelection.measure=selectedMeasure;riffSelection.notes=selectedNotes}
+  return true;
+}
 function ensureRiffEditorContext(){
   const record=activeKind==='native'?get():null;
   if(riffHistory.record!==record){riffHistory.record=record;riffHistory.undo=[];riffHistory.redo=[];riffHistory.transaction=null;riffGroupDrag=null}
