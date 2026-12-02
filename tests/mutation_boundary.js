@@ -32,6 +32,29 @@ assert(commitCurrentRecordMetadata(true));assert.strictEqual(syncEditorSession()
 goHome();assert(!editorSessions.isCurrent(draft,draft.project,draft.record));
 for(let i=0;i<510;i++)FretFlowChangeDiagnostics.boundary({session:draft,operation:'bounded',changed:false});assert(FretFlowChangeDiagnostics.events().length<=500);
 `,ctx);
+// Exercise actual component handlers with the real boundary and diagnostics.
+vm.runInContext([
+  between('function syncAmpValueControl(', 'function common('),
+  between('function shapeRange(', 'function percentPosition('),
+  between('function percentPosition(', 'function simpleRiffEditor('),
+  between('function moveSection(', 'function chordOptionGroups('),
+  between('function removeSection(', 'function chordLineStartImpl('),
+  between('function riffNote(', 'function addRiffNote('),
+  between('function chordMeasure(si,', '\nfunction chordHistoryAction(')
+].join('\n'),ctx);
+Object.assign(ctx,{structuredClone,schedulePreview(){},commitRiffHistory(){},normalizeShapeboxSection:s=>s,mutateRiffWithOptionalTransaction:(si,label,action)=>action(ctx.projectData.nativeTabs.find(r=>r.id===ctx.current).sections[si]),ensureSimpleRiffLines:s=>s.lines,ensureRiffMeasures:l=>l.measures});
+ctx.FretFlow.AMP_KNOB_FIELDS=[{key:'gain'}];ctx.FretFlow.normalizeAmpValue=Number;
+vm.runInContext(`
+current='b';const r=get();r.ampPresets=[{gain:1,effects:[{type:'Chorus',level:1}]}];
+r.sections=[{type:'text',text:''},{type:'shapebox',markers:[{label:''}],guides:[]},{type:'simpleriff',lines:[{measures:[{notes:[{fret:'0'}]}]}]},{type:'chordsection',lines:[{measures:[{chords:[]}]}]}];
+FretFlowChangeDiagnostics.clear();const token=syncEditorSession().token;
+sec(0,'text','A');sec(0,'text','AB');sec(0,'text','AB');
+shapeMarker(1,0,'label','5');riffNote(2,0,0,0,'fret','3');chordMeasure(3,0,0,'strum','DU');
+setAmpPresetValue(0,'gain',20);setAmpEffectValue(0,0,9);duplicateSection(0);moveSection(1,1);secBar(0,null,'marker','segno');
+const entries=FretFlowChangeDiagnostics.events().filter(e=>e.type.startsWith('boundary-'));
+assert.deepEqual(Array.from(entries,e=>e.operation),['sec','sec','sec','shapeMarker','riffNote','chordMeasure','setAmpPresetValue','setAmpEffectValue','duplicateSection','moveSection','secBar']);
+assert.equal(entries[2].type,'boundary-noop');assert(entries.every(e=>e.sessionToken===token&&e.recordId==='b'));assert.equal(entries.filter(e=>e.operation==='secBar').length,1);
+`,ctx);
 Object.assign(ctx,{defaultFretFilename:()=> 'test.fret',fretSerialization:()=> '{}',beginWorkingDocumentSave(){},completeWorkingDocumentSave(){},resetWorkingDocumentSaveFeedback(){},rememberProjectBaseline(){},updateLauncherProjectStatus(){},saveFretDownload(){},writeFretHandle:async()=>{},isPickerCancellation:()=>false,projectDocument:{fileHandle:null},activeProjectSourceName:''});
 (async()=>{
   ctx.current='b';const before=vm.runInContext('syncEditorSession()',ctx);assert(before);

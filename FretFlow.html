@@ -7160,39 +7160,39 @@ function syncAmpValueControl(origin,normalized){
   for(const input of control?.querySelectorAll('input')||[])input.value=String(normalized);
   control?.querySelector('[data-amp-pointer]')?.setAttribute('transform',`rotate(${FretFlow.ampKnobAngle(normalized)} 50 48)`);
 }
-function setAmpPresetValue(index,key,value,origin){
+function setAmpPresetValue(index,key,value,origin){return editorMutation('setAmpPresetValue',()=>{
   if(!FretFlow.AMP_KNOB_FIELDS.some(field=>field.key===key))return;
   const r=get(),preset=r?.ampPresets?.[index];if(!preset)return;
   const normalized=FretFlow.normalizeAmpValue(value);
   preset[key]=normalized;
   syncAmpValueControl(origin,normalized);
-}
-function setAmpEffectType(presetIndex,effectIndex,value){
+})}
+function setAmpEffectType(presetIndex,effectIndex,value){return editorMutation('setAmpEffectType',()=>{
   const effect=get()?.ampPresets?.[presetIndex]?.effects?.[effectIndex];if(!effect)return;
   effect.type=FretFlow.normalizeAmpCategory(value,FretFlow.AMP_EFFECT_TYPES,'Chorus');
-}
-function setAmpEffectValue(presetIndex,effectIndex,value,origin){
+})}
+function setAmpEffectValue(presetIndex,effectIndex,value,origin){return editorMutation('setAmpEffectValue',()=>{
   const effect=get()?.ampPresets?.[presetIndex]?.effects?.[effectIndex];if(!effect)return;
   const normalized=FretFlow.normalizeAmpValue(value);
   effect.level=normalized;
   syncAmpValueControl(origin,normalized);
-}
-function addAmpEffect(presetIndex){
+})}
+function addAmpEffect(presetIndex){return editorMutation('addAmpEffect',()=>{
   const r=get();if(!r)return;
   const pendingMetadata=captureMetadataForm();
   const preset=r.ampPresets?.[presetIndex];if(!preset)return;
   preset.effects.push({type:'Chorus',level:50});
   render();restoreRecordMetadataForm(pendingMetadata);
   requestAnimationFrame(()=>document.querySelectorAll('.amp-preset-block')[presetIndex]?.querySelector('.amp-effect-row:last-child select')?.focus());
-}
-function removeAmpEffect(presetIndex,effectIndex){
+})}
+function removeAmpEffect(presetIndex,effectIndex){return editorMutation('removeAmpEffect',()=>{
   const r=get();if(!r)return;
   const pendingMetadata=captureMetadataForm();
   const effects=r.ampPresets?.[presetIndex]?.effects;if(!effects?.[effectIndex])return;
   effects.splice(effectIndex,1);
   render();restoreRecordMetadataForm(pendingMetadata);
-}
-function addAmpPreset(){
+})}
+function addAmpPreset(){return editorMutation('addAmpPreset',()=>{
   const r=get();if(!r)return;
   const pendingMetadata=captureMetadataForm();
   r.ampPresets=FretFlow.normalizeAmpPresets(r.ampPresets);
@@ -7202,18 +7202,18 @@ function addAmpPreset(){
   r.ampPresets.push(FretFlow.normalizeAmpPreset({label:`Preset ${number}`,ampType:'Clean',gain:50,volume:50,bass:50,middle:50,treble:50,boosterType:'Off',boosterLevel:0,delay:0,reverb:0,effects:[]}));
   render();restoreRecordMetadataForm(pendingMetadata);
   requestAnimationFrame(()=>document.querySelector('.amp-preset-block:last-of-type .amp-label-field input')?.focus());
-}
-function removeAmpPreset(index){
+})}
+function removeAmpPreset(index){return editorMutation('removeAmpPreset',()=>{
   const r=get(),preset=r?.ampPresets?.[index];if(!preset)return;
   if(!confirm(`Amp-preset “${String(preset.label||'').trim()||`Preset ${index+1}`}” verwijderen?`))return;
   const pendingMetadata=captureMetadataForm();
   r.ampPresets.splice(index,1);
   render();restoreRecordMetadataForm(pendingMetadata);
-}
+})}
 function common(r,{creating=false,includeTuning=false,includeFooter=true}={}){const collapsed=!creating&&editorCollapsed('metadata',r);const body=`<div class="grid"><div class="field"><label>Titel</label><input id="metaTitle" value="${esc(r.title||'')}"></div><div class="field"><label>Artiest</label><input id="metaArtist" value="${esc(r.artist||'')}"></div>${includeTuning?`<div class="field"><label>Tuning</label><input id="metaTuning" value="${esc(r.tuning||'Standard')}"></div>`:''}<div class="field"><label>Tags</label><input id="metaTags" value="${esc((r.tags||[]).join(', '))}"></div><div class="field full"><label>Groepen <span class="label-hint">(optioneel; meerdere mogelijk; iedere groep verschijnt op de homepage)</span></label>${groupAssignmentEditor(r.groups||[])}</div><div class="field full"><label>Beschrijving <span class="label-hint">(wordt gebruikt op de tegel en als korte intro onder de titel)</span></label><textarea id="metaDescription">${esc(r.description||'')}</textarea></div><div class="field full"><label>Spotify-link <span class="label-hint">(optioneel; specifieke track voor oefenbediening)</span></label><input id="metaSpotifyUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://open.spotify.com/track/…" value="${esc(r.spotifyUrl||'')}"><div class="hint" style="text-align:left">Koppel één specifieke Spotify-track aan dit muziekblad. Oefeninstellingen worden niet opgeslagen.</div></div><div class="field"><label for="metaYoutubeUrl">YouTube URL</label><input id="metaYoutubeUrl" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=…" value="${esc(r.youtubeUrl||'')}"></div><div class="field"><label for="metaYoutubeLabel">YouTube label (optional)</label><input id="metaYoutubeLabel" value="${esc(r.youtubeLabel||'')}"></div>${ampPresetsEditor(r)}${includeFooter?`<div class="field full"><label>Footer op muziekblad <span class="label-hint">(verschijnt op iedere pagina)</span></label><div class="text-format-toolbar" role="toolbar" aria-label="Footeropmaak"><button type="button" class="format-bold" title="Vet" onclick="formatFooterSelection('bold')">B</button><button type="button" class="format-italic" title="Cursief" onclick="formatFooterSelection('italic')">I</button><button type="button" class="marker-tool" title="Zwarte marker" onclick="formatFooterSelection('black')"><span class="inline-shape-marker black">A</span></button><button type="button" class="marker-tool" title="Omlijnde marker" onclick="formatFooterSelection('outline')"><span class="inline-shape-marker outline">C</span></button><button type="button" class="marker-tool" title="Lichte/contextmarker" onclick="formatFooterSelection('ghost')"><span class="inline-shape-marker ghost">8</span></button></div><textarea id="metaFooter">${esc(r.footer||'')}</textarea><div class="hint" style="text-align:left">Selecteer tekst en gebruik B, I of een markerknop. Dezelfde veilige inline opmaak als in een Tekst-component wordt gebruikt.</div></div>`:''}</div>${creating?'<div class="toolbar"><button id="createTab" onclick="commitCurrentRecordMetadata(true)">Tab aanmaken</button></div><div class="hint">Vul eerst de metadata in en maak de tab aan. Daarna kun je inhoud toevoegen.</div>':'<div class="hint" style="text-align:left">Metadata wordt samen met de rest van de tab opgeslagen via Opslaan of Opslaan als…</div>'}`;return `<div class="block editor-collapse-node metadata-collapse ${collapsed?'is-collapsed':''}" data-collapse-level="metadata"><div class="block-head">${collapseToggleHtml('metadata',-1,-1,-1,r)}<span class="editor-heading"><b>Metadata</b></span><span class="spacer"></span></div><div class="collapse-body" ${collapsed?'hidden':''}>${body}</div></div>`;}
 // Capture is deliberately read-only: callers that rerender must restore the buffer.
 function captureMetadataForm(){return recordMetadataFormValue()}
-function commitCurrentRecordMetadata(creating=false){
+function commitCurrentRecordMetadata(creating=false){return editorMutation('commitCurrentRecordMetadata',()=>{
   const r=get(), values=recordMetadataFormValue();if(!r||!values)return true;
   const result=validateRecordMetadata(values,r,projectData,{creating});
   if(result.error==='spotify-configuration'){
@@ -7229,7 +7229,7 @@ function commitCurrentRecordMetadata(creating=false){
   if(creating){records().push(r);draftRecord=null;current=id;initializeEditorOverview(r)}else current=id;
   if(!creating)FretFlow.canonicalizeProjectTags(projectData);
   render();return true;
-}
+})}
 function pdfEditor(r){return common(r,{creating:current==='__new__',includeFooter:true})+`<div class="field"><label>PDF toevoegen/vervangen</label><input type="file" accept="application/pdf" onchange="readPdf(this.files[0])"><div class="hint">${r.data?`Geladen${r.fileName?`: ${esc(r.fileName)}`:''}`:'Nog geen PDF geladen.'}</div></div><div class="hint">De PDF wordt als Base64-data onderdeel van deze gitaarmap en komt mee in FretFlow.html.</div>`}
 
 // Phase B infrastructure only: snapshots carry this separate token tree, never JSON data.
@@ -7356,12 +7356,12 @@ function applyInlineFormatToTextarea(textarea,kind){
   textarea.focus();
   return true;
 }
-function formatTextSelection(si,kind){
+function formatTextSelection(si,kind){return editorMutation('formatTextSelection',()=>{
   const textarea=document.getElementById(`textContent-${si}`),section=get()?.sections?.[si];
   if(!textarea||!section||!applyInlineFormatToTextarea(textarea,kind))return;
   section.text=textarea.value;
   schedulePreview(0);
-}
+})}
 function formatFooterSelection(kind){
   const textarea=document.getElementById('metaFooter');
   if(!applyInlineFormatToTextarea(textarea,kind))return;
@@ -7371,14 +7371,14 @@ function shapeboxStringOptions(value){const names=['Hoge E','B','G','D','A','Dik
 function shapeboxStyleOptions(value){return [['white','wit'],['black','zwart'],['outline','omlijnd']].map(([id,label])=>`<option value="${id}" ${value===id?'selected':''}>${label}</option>`).join('')}
 function shapeboxGuideOptions(value){return [['→','pijl rechts'],['←','pijl links'],['/','slash']].map(([id,label])=>`<option value="${id}" ${value===id?'selected':''}>${label}</option>`).join('')}
 function shapeboxEditor(s,si){s=normalizeShapeboxSection({...s});const markers=s.markers||[],guides=s.guides||[];return `<div class="grid"><div class="field"><label>Titel</label><input value="${esc(s.title||'Shapebox')}" oninput="sec(${si},'title',this.value)"></div><div class="field"><label>Breedte</label><select onchange="sec(${si},'width',this.value)">${componentWidthOptions(s.width)}</select></div><div class="field"><label>Eerste zichtbare fret</label><input type="number" min="1" max="17" step="1" value="${esc(s.firstFret??1)}" onchange="shapeRange(${si},'firstFret',this.value)"></div><div class="field"><label>Laatste zichtbare fret</label><input type="number" min="1" max="17" step="1" value="${esc(s.lastFret??17)}" onchange="shapeRange(${si},'lastFret',this.value)"></div></div><div class="hint" style="text-align:left">Markeringen buiten het zichtbare fretbereik blijven bewaard, maar worden niet getoond. Breedte gebruikt dezelfde gedeelde 100/70/50/30-layout als de andere native componenten.</div><div class="subbox"><div class="block-head"><b>Markeringen</b><span class="spacer"></span><button class="small" onclick="addShapeMarker(${si})">+ Markering</button></div>${markers.length?markers.map((m,mi)=>`<div class="shape-marker-row"><div class="field"><label>Snaar</label><select onchange="shapeMarker(${si},${mi},'string',+this.value)">${shapeboxStringOptions(m.string)}</select></div><div class="field"><label>Fret</label><input type="number" min="1" max="17" step="1" value="${esc(m.fret??1)}" oninput="shapeMarker(${si},${mi},'fret',this.value)"></div><div class="field"><label>Label</label><input value="${esc(m.label??'')}" placeholder="bijv. 5, A of 1" oninput="shapeMarker(${si},${mi},'label',this.value)"></div><div class="field"><label>Stijl</label><select onchange="shapeMarker(${si},${mi},'style',this.value)">${shapeboxStyleOptions(m.style)}</select></div><label class="shape-ghost-toggle"><input type="checkbox" ${m.ghost?'checked':''} onchange="shapeMarker(${si},${mi},'ghost',this.checked)"> licht</label><button class="small danger" onclick="removeShapeMarker(${si},${mi})">×</button></div>`).join(''):'<div class="hint" style="text-align:left">Nog geen markeringen.</div>'}</div><div class="subbox"><div class="block-head"><b>Pijlen / tekens</b><span class="spacer"></span><button class="small" onclick="addShapeGuide(${si})">+ Teken</button></div>${guides.length?guides.map((g,gi)=>`<div class="shape-guide-row"><div class="field"><label>Snaar</label><select onchange="shapeGuide(${si},${gi},'string',+this.value)">${shapeboxStringOptions(g.string)}</select></div><div class="field"><label>Positie</label><input type="number" min="1" max="17.5" step="0.1" value="${esc(g.position??1.5)}" oninput="shapeGuide(${si},${gi},'position',this.value)"></div><div class="field"><label>Type</label><select onchange="shapeGuide(${si},${gi},'symbol',this.value)">${shapeboxGuideOptions(g.symbol)}</select></div><button class="small danger" onclick="removeShapeGuide(${si},${gi})">×</button></div>`).join(''):'<div class="hint" style="text-align:left">Geen pijlen of slashes.</div>'}</div>`}
-function shapeRange(si,key,value){const s=get().sections[si];normalizeShapeboxSection(s);let n=Math.max(1,Math.min(17,Number(value)||1));if(key==='firstFret')s.firstFret=Math.min(n,s.lastFret);else s.lastFret=Math.max(n,s.firstFret);render()}
+function shapeRange(si,key,value){return editorMutation('shapeRange',()=>{const s=get().sections[si];normalizeShapeboxSection(s);let n=Math.max(1,Math.min(17,Number(value)||1));if(key==='firstFret')s.firstFret=Math.min(n,s.lastFret);else s.lastFret=Math.max(n,s.firstFret);render()})}
 
-function shapeMarker(si,mi,key,value){const marker=get().sections[si].markers[mi];marker[key]=key==='string'?Number(value):key==='fret'?Math.max(1,Math.min(17,Number(value)||1)):value;schedulePreview(key==='label'||key==='fret'?180:0)}
-function addShapeMarker(si){const s=get().sections[si];normalizeShapeboxSection(s);const previous=s.markers.at(-1);s.markers.push({string:previous?.string||6,fret:previous?.fret||5,label:'',style:'white',ghost:false});render()}
-function removeShapeMarker(si,mi){get().sections[si].markers.splice(mi,1);render()}
-function shapeGuide(si,gi,key,value){const guide=get().sections[si].guides[gi];guide[key]=key==='string'?Number(value):key==='position'?Math.max(1,Math.min(17.5,Number(value)||1)):value;schedulePreview(key==='position'?180:0)}
-function addShapeGuide(si){const s=get().sections[si];normalizeShapeboxSection(s);s.guides.push({string:6,position:8.5,symbol:'→'});render()}
-function removeShapeGuide(si,gi){get().sections[si].guides.splice(gi,1);render()}
+function shapeMarker(si,mi,key,value){return editorMutation('shapeMarker',()=>{const marker=get().sections[si].markers[mi];marker[key]=key==='string'?Number(value):key==='fret'?Math.max(1,Math.min(17,Number(value)||1)):value;schedulePreview(key==='label'||key==='fret'?180:0)})}
+function addShapeMarker(si){return editorMutation('addShapeMarker',()=>{const s=get().sections[si];normalizeShapeboxSection(s);const previous=s.markers.at(-1);s.markers.push({string:previous?.string||6,fret:previous?.fret||5,label:'',style:'white',ghost:false});render()})}
+function removeShapeMarker(si,mi){return editorMutation('removeShapeMarker',()=>{get().sections[si].markers.splice(mi,1);render()})}
+function shapeGuide(si,gi,key,value){return editorMutation('shapeGuide',()=>{const guide=get().sections[si].guides[gi];guide[key]=key==='string'?Number(value):key==='position'?Math.max(1,Math.min(17.5,Number(value)||1)):value;schedulePreview(key==='position'?180:0)})}
+function addShapeGuide(si){return editorMutation('addShapeGuide',()=>{const s=get().sections[si];normalizeShapeboxSection(s);s.guides.push({string:6,position:8.5,symbol:'→'});render()})}
+function removeShapeGuide(si,gi){return editorMutation('removeShapeGuide',()=>{get().sections[si].guides.splice(gi,1);render()})}
 function percentPosition(value,fallback=0){const raw=String(value??'').trim().replace(/%/g,'');if(raw==='')return '';const parsed=parseFloat(raw);if(!Number.isFinite(parsed))return `${fallback}%`;const pct=Math.max(0,Math.min(100,parsed));return `${Math.round(pct*1000)/1000}%`}
 function percentDisplay(value,fallback=''){const parsed=parseFloat(String(value??''));return Number.isFinite(parsed)?String(Math.round(parsed*1000)/1000):fallback}
 function simpleRiffEditor(s,si){
@@ -7433,10 +7433,10 @@ function chordMeasureEditor(si,li,mi,m){
 }
 function chordMarkerEditor(si,li,mi,m){return (m.markers||[]).length?`<div class="measure-editor-section"><h4>Navigatietekens</h4>${m.markers.map((item,ii)=>`<div class="chord-marker-row"><div class="field"><label for="chord-marker-position-${si}-${li}-${mi}-${ii}">Positie (%)</label><input id="chord-marker-position-${si}-${li}-${mi}-${ii}" data-chord-marker-position onfocus="beginChordFieldEdit(${si},'Markerpositie')" onchange="commitRiffFieldEdit()" onblur="commitRiffFieldEdit()" value="${esc(percentDisplay(item.position,'0'))}" oninput="chordMarker(${si},${li},${mi},${ii},'position',this.value)"></div><div class="field"><label for="chord-marker-type-${si}-${li}-${mi}-${ii}">Teken</label><select id="chord-marker-type-${si}-${li}-${mi}-${ii}" onchange="chordMarker(${si},${li},${mi},${ii},'type',this.value)">${markOpts(item.type)}</select></div><button class="small danger" onclick="removeChordMarker(${si},${li},${mi},${ii})" aria-label="Verwijder navigatieteken">×</button></div>`).join('')}</div>`:''}
 function addChordMarkerImpl(si,li,mi){const m=get().sections[si].lines[li].measures[mi];(m.markers||(m.markers=[])).push({type:'segno',position:'0%'});render();focusChordEditor(si,li,mi,'[data-chord-marker-position]',true)}
-function chordMarker(si,li,mi,ii,key,value){mutateRiffWithOptionalTransaction(si,'Navigatieteken bewerken',section=>{const item=section.lines[li].measures[mi].markers[ii];item[key]=key==='position'?percentPosition(value,0):value});schedulePreview()}
+function chordMarker(si,li,mi,ii,key,value){return editorMutation('chordMarker',()=>{mutateRiffWithOptionalTransaction(si,'Navigatieteken bewerken',section=>{const item=section.lines[li].measures[mi].markers[ii];item[key]=key==='position'?percentPosition(value,0):value});schedulePreview()})}
 function removeChordMarkerImpl(si,li,mi,ii){get().sections[si].lines[li].measures[mi].markers.splice(ii,1);render()}
 function sanitizeStrumPattern(value){return String(value??'').replace(/[du]/g,c=>c.toUpperCase()).replace(/X/g,'x')}
-function updateStrumInput(input,si,li,mi){chordEditorDraft(chordMeasureAt(si,li,mi)).strum=true;const value=sanitizeStrumPattern(input.value);if(value!==input.value){const start=input.selectionStart,end=input.selectionEnd;input.value=value;input.setSelectionRange(start,end)}const valid=FretFlow.parseStrumPattern(value)!==null;input.setAttribute('aria-invalid',String(!valid));input.parentElement.querySelector('[data-strum-warning]').hidden=valid;chordMeasure(si,li,mi,'strum',value)}
+function updateStrumInput(input,si,li,mi){return editorMutation('updateStrumInput',()=>{chordEditorDraft(chordMeasureAt(si,li,mi)).strum=true;const value=sanitizeStrumPattern(input.value);if(value!==input.value){const start=input.selectionStart,end=input.selectionEnd;input.value=value;input.setSelectionRange(start,end)}const valid=FretFlow.parseStrumPattern(value)!==null;input.setAttribute('aria-invalid',String(!valid));input.parentElement.querySelector('[data-strum-warning]').hidden=valid;chordMeasure(si,li,mi,'strum',value)})}
 function chordBarFields(si,li,mi,m){
   const position=mi<get().sections[si].lines[li].measures.length-1?`<div class="field"><label for="chord-position-${si}-${li}-${mi}">Positie (%)</label><input id="chord-position-${si}-${li}-${mi}" onfocus="beginChordFieldEdit(${si},'Maatstreep verplaatsen')" value="${esc(String(m.end).replace(/%$/,''))}" oninput="chordMeasureEnd(${si},${li},${mi},this.value)" onchange="commitRiffFieldEdit();this.value=String(chordMeasureAt(${si},${li},${mi}).end).replace(/%$/,'')" onblur="commitRiffFieldEdit();this.value=String(chordMeasureAt(${si},${li},${mi}).end).replace(/%$/,'')"></div>`:'';
   return `<div class="measure-editor-section"><h4>Maatstrepen en herhalingen</h4><div class="chord-bar-fields"><div class="field"><label for="chord-end-${si}-${li}-${mi}">Einde maat</label><select id="chord-end-${si}-${li}-${mi}" onchange="chordMeasure(${si},${li},${mi},'endBar',this.value||'single')">${barOpts(m.endBar)}</select></div>${position}</div></div>`;
@@ -7455,8 +7455,8 @@ function revealEditorSection(index){
   }));
 }
 function addSection(type,index=null){return editorMutation('addSection',()=>{const r=get(),s={type};if(type==='text')Object.assign(s,{title:'',text:'',width:'full'});if(type==='chordgrid')Object.assign(s,{title:'Akkoorden in dit nummer',chords:[],width:'full'});if(type==='chordsection')Object.assign(s,{title:'Akkoorden',lines:[{startBar:'single',measures:[]}],width:'full'});if(type==='simpleriff')Object.assign(s,{title:'Tab / riff',lines:[{measures:[{end:'100%',notes:[],labels:[],markers:[],below:[]}],startBar:'single',endBar:'single'}],width:'full'});if(type==='shapebox')Object.assign(s,{title:'Shapebox',width:'full',firstFret:1,lastFret:17,markers:[],guides:[]});const addedIndex=index===null?r.sections.length:index;if(index===null)r.sections.push(s);else r.sections.splice(index,0,s);render();revealEditorSection(addedIndex)})}
-function moveSection(i,d){const a=get().sections,j=i+d;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];render()}
-function duplicateSection(i){const a=get().sections;a.splice(i+1,0,structuredClone(a[i]));render()}
+function moveSection(i,d){return editorMutation('moveSection',()=>{const a=get().sections,j=i+d;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];render()})}
+function duplicateSection(i){return editorMutation('duplicateSection',()=>{const a=get().sections;a.splice(i+1,0,structuredClone(a[i]));render()})}
 function chordOptionGroups(selectedId=""){
   if(!projectData)return "";
   const categories=chordCategories(),chords=chordLibrary();
@@ -7480,9 +7480,9 @@ function chordTokenFromPicker(value){
   if(raw.startsWith('chord:'))return {kind:'chord',chordId:raw.slice(6)};
   return null;
 }
-function addChordRef(si,chordId){const chords=get().sections[si].chords||(get().sections[si].chords=[]);if(!chords.some(token=>FretFlow.normalizeChordToken(token,projectData.chords,{allowSymbols:false})?.chordId===chordId))chords.push({kind:'chord',chordId});render()}
-function removeChordRef(si,ci){get().sections[si].chords.splice(ci,1);render()}
-function moveChordRef(si,ci,d){const a=get().sections[si].chords,j=ci+d;if(j<0||j>=a.length)return;[a[ci],a[j]]=[a[j],a[ci]];render()}
+function addChordRef(si,chordId){return editorMutation('addChordRef',()=>{const chords=get().sections[si].chords||(get().sections[si].chords=[]);if(!chords.some(token=>FretFlow.normalizeChordToken(token,projectData.chords,{allowSymbols:false})?.chordId===chordId))chords.push({kind:'chord',chordId});render()})}
+function removeChordRef(si,ci){return editorMutation('removeChordRef',()=>{get().sections[si].chords.splice(ci,1);render()})}
+function moveChordRef(si,ci,d){return editorMutation('moveChordRef',()=>{const a=get().sections[si].chords,j=ci+d;if(j<0||j>=a.length)return;[a[ci],a[j]]=[a[j],a[ci]];render()})}
 function focusChordEditor(si,li,mi,selector,last=false){
   requestAnimationFrame(()=>{
     const scope=editor.querySelector(`[data-collapse-level="${mi===null?'line':'measure'}"][data-si="${si}"][data-li="${li}"]${mi===null?'':`[data-mi="${mi}"]`}`);
@@ -7502,11 +7502,11 @@ function removeChordOptionalImpl(si,li,mi,key){const m=chordMeasureAt(si,li,mi);
 function setChordInMeasureImpl(si,li,mi,ci,value){const token=chordTokenFromPicker(value);if(!token)return;get().sections[si].lines[li].measures[mi].chords[ci]=token;render();focusChordEditor(si,li,mi,`[data-chord-index="${ci}"]`)}
 function removeChordFromMeasureImpl(si,li,mi,ci){const chords=get().sections[si].lines[li].measures[mi].chords;chords.splice(ci,1);render();focusChordEditor(si,li,mi,chords.length?`[data-chord-index="${Math.min(ci,chords.length-1)}"]`:'[data-chord-add]')}
 function moveChordInMeasureImpl(si,li,mi,ci,d){const a=get().sections[si].lines[li].measures[mi].chords,j=ci+d;if(j<0||j>=a.length)return;[a[ci],a[j]]=[a[j],a[ci]];render();focusChordEditor(si,li,mi,`[data-chord-index="${j}"]`)}
-function removeSection(i){commitRiffHistory();get().sections.splice(i,1);render()}function sec(i,k,v){if(v===''&&['segno','marker','belowRight','startBar','endBar'].includes(k))delete get().sections[i][k];else get().sections[i][k]=v;schedulePreview()}function secBar(i,mi,k,v){sec(i,k,v);schedulePreview(0)}function mea(si,mi,k,v){const m=get().sections[si].measures[mi];if(v==='')delete m[k];else m[k]=v;schedulePreview()}function meaBar(si,mi,k,v){mea(si,mi,k,v);schedulePreview(0)}
+function removeSection(i){return editorMutation('removeSection',()=>{commitRiffHistory();get().sections.splice(i,1);render()})}function sec(i,k,v){return editorMutation('sec',()=>{if(v===''&&['segno','marker','belowRight','startBar','endBar'].includes(k))delete get().sections[i][k];else get().sections[i][k]=v;schedulePreview()})}function secBar(i,mi,k,v){return editorMutation('secBar',()=>{sec(i,k,v);schedulePreview(0)})}function mea(si,mi,k,v){return editorMutation('mea',()=>{const m=get().sections[si].measures[mi];if(v==='')delete m[k];else m[k]=v;schedulePreview()})}function meaBar(si,mi,k,v){return editorMutation('meaBar',()=>{mea(si,mi,k,v);schedulePreview(0)})}
 function chordLineStartImpl(si,li,value){get().sections[si].lines[li].startBar=value||'single';schedulePreview(0)}
 function addChordLineImpl(si){const lines=get().sections[si].lines;lines.push({startBar:'single',measures:[]});render();focusChordEditor(si,lines.length-1,null,':scope > .collapse-body > button')}function removeChordLineImpl(si,li){get().sections[si].lines.splice(li,1);render()}function duplicateChordLineImpl(si,li){const lines=get().sections[si].lines;lines.splice(li+1,0,structuredClone(lines[li]));render()}function moveChordLineImpl(si,li,d){const lines=get().sections[si].lines,j=li+d;if(j<0||j>=lines.length)return;[lines[li],lines[j]]=[lines[j],lines[li]];render()}function equalChordMeasuresImpl(si,li){FretFlow.equalChordBoundaries(get().sections[si].lines[li].measures);render()}
-function chordMeasureEnd(si,li,mi,value){const measures=get().sections[si].lines[li].measures;if(mi<0||mi>=measures.length-1||!String(value).trim())return;const requested=Number(value);if(!Number.isFinite(requested))return;const left=mi?parseFloat(measures[mi-1].end):0,right=parseFloat(measures[mi+1].end),gap=Math.min(.001,(right-left)/4),position=Math.max(left+gap,Math.min(right-gap,requested));mutateRiffWithOptionalTransaction(si,'Maatstreep verplaatsen',()=>{measures[mi].end=FretFlow.chordBoundary(position,left,right)});schedulePreview(320)}
-function addChordMeasureImpl(si,li){const measures=get().sections[si].lines[li].measures;if(measures.length){const left=measures.length>1?parseFloat(measures[measures.length-2].end):0;measures.at(-1).end=FretFlow.chordBoundary((left+100)/2,left,100)}const measure={chords:[],endBar:'single',end:'100%'};measures.push(measure);editorCollapseState.measure.set(measure,false);render();focusChordEditor(si,li,measures.length-1,'[data-chord-add]')}function removeChordMeasureImpl(si,li,mi){const measures=get().sections[si].lines[li].measures;measures.splice(mi,1);if(measures.length)measures.at(-1).end='100%';render()}function chordMeasure(si,li,mi,k,v){mutateRiffWithOptionalTransaction(si,'Maat bewerken',section=>{const m=section.lines[li].measures[mi];if(v===''||(Array.isArray(v)&&!v.length))delete m[k];else m[k]=v});schedulePreview(Array.isArray(v)?320:0)}
+function chordMeasureEnd(si,li,mi,value){return editorMutation('chordMeasureEnd',()=>{const measures=get().sections[si].lines[li].measures;if(mi<0||mi>=measures.length-1||!String(value).trim())return;const requested=Number(value);if(!Number.isFinite(requested))return;const left=mi?parseFloat(measures[mi-1].end):0,right=parseFloat(measures[mi+1].end),gap=Math.min(.001,(right-left)/4),position=Math.max(left+gap,Math.min(right-gap,requested));mutateRiffWithOptionalTransaction(si,'Maatstreep verplaatsen',()=>{measures[mi].end=FretFlow.chordBoundary(position,left,right)});schedulePreview(320)})}
+function addChordMeasureImpl(si,li){const measures=get().sections[si].lines[li].measures;if(measures.length){const left=measures.length>1?parseFloat(measures[measures.length-2].end):0;measures.at(-1).end=FretFlow.chordBoundary((left+100)/2,left,100)}const measure={chords:[],endBar:'single',end:'100%'};measures.push(measure);editorCollapseState.measure.set(measure,false);render();focusChordEditor(si,li,measures.length-1,'[data-chord-add]')}function removeChordMeasureImpl(si,li,mi){const measures=get().sections[si].lines[li].measures;measures.splice(mi,1);if(measures.length)measures.at(-1).end='100%';render()}function chordMeasure(si,li,mi,k,v){return editorMutation('chordMeasure',()=>{mutateRiffWithOptionalTransaction(si,'Maat bewerken',section=>{const m=section.lines[li].measures[mi];if(v===''||(Array.isArray(v)&&!v.length))delete m[k];else m[k]=v});schedulePreview(Array.isArray(v)?320:0)})}
 
 // Chord actions participate in the same section history as Tab/Riff edits.
 function chordHistoryAction(si,label,action,structureChanged=false){
@@ -7515,21 +7515,21 @@ function chordHistoryAction(si,label,action,structureChanged=false){
   commitRiffHistory();const before=riffSnapshot(section);
   action();pushRiffHistory(section,before,riffSnapshot(section),label,structureChanged);
 }
-function addChordMarker(si,...args){return chordHistoryAction(si,'Akkoorden bewerken',()=>addChordMarkerImpl(si,...args),false)}
-function removeChordMarker(si,...args){return chordHistoryAction(si,'Akkoorden bewerken',()=>removeChordMarkerImpl(si,...args),false)}
-function addChordToMeasure(si,...args){return chordHistoryAction(si,'Akkoorden bewerken',()=>addChordToMeasureImpl(si,...args),false)}
-function removeChordOptional(si,...args){return chordHistoryAction(si,'Akkoorden bewerken',()=>removeChordOptionalImpl(si,...args),false)}
-function setChordInMeasure(si,...args){return chordHistoryAction(si,'Akkoorden bewerken',()=>setChordInMeasureImpl(si,...args),false)}
-function removeChordFromMeasure(si,...args){return chordHistoryAction(si,'Akkoorden bewerken',()=>removeChordFromMeasureImpl(si,...args),false)}
-function moveChordInMeasure(si,...args){return chordHistoryAction(si,'Akkoorden bewerken',()=>moveChordInMeasureImpl(si,...args),false)}
-function chordLineStart(si,...args){return chordHistoryAction(si,'Akkoorden bewerken',()=>chordLineStartImpl(si,...args),false)}
-function addChordLine(si,...args){return chordHistoryAction(si,'Akkoorden bewerken',()=>addChordLineImpl(si,...args),true)}
-function removeChordLine(si,...args){return chordHistoryAction(si,'Akkoorden bewerken',()=>removeChordLineImpl(si,...args),true)}
-function duplicateChordLine(si,...args){return chordHistoryAction(si,'Akkoorden bewerken',()=>duplicateChordLineImpl(si,...args),true)}
-function moveChordLine(si,...args){return chordHistoryAction(si,'Akkoorden bewerken',()=>moveChordLineImpl(si,...args),true)}
-function equalChordMeasures(si,...args){return chordHistoryAction(si,'Akkoorden bewerken',()=>equalChordMeasuresImpl(si,...args),false)}
-function addChordMeasure(si,...args){return chordHistoryAction(si,'Akkoorden bewerken',()=>addChordMeasureImpl(si,...args),true)}
-function removeChordMeasure(si,...args){return chordHistoryAction(si,'Akkoorden bewerken',()=>removeChordMeasureImpl(si,...args),true)}
+function addChordMarker(si,...args){return editorMutation('addChordMarker',()=>{return chordHistoryAction(si,'Akkoorden bewerken',()=>addChordMarkerImpl(si,...args),false)})}
+function removeChordMarker(si,...args){return editorMutation('removeChordMarker',()=>{return chordHistoryAction(si,'Akkoorden bewerken',()=>removeChordMarkerImpl(si,...args),false)})}
+function addChordToMeasure(si,...args){return editorMutation('addChordToMeasure',()=>{return chordHistoryAction(si,'Akkoorden bewerken',()=>addChordToMeasureImpl(si,...args),false)})}
+function removeChordOptional(si,...args){return editorMutation('removeChordOptional',()=>{return chordHistoryAction(si,'Akkoorden bewerken',()=>removeChordOptionalImpl(si,...args),false)})}
+function setChordInMeasure(si,...args){return editorMutation('setChordInMeasure',()=>{return chordHistoryAction(si,'Akkoorden bewerken',()=>setChordInMeasureImpl(si,...args),false)})}
+function removeChordFromMeasure(si,...args){return editorMutation('removeChordFromMeasure',()=>{return chordHistoryAction(si,'Akkoorden bewerken',()=>removeChordFromMeasureImpl(si,...args),false)})}
+function moveChordInMeasure(si,...args){return editorMutation('moveChordInMeasure',()=>{return chordHistoryAction(si,'Akkoorden bewerken',()=>moveChordInMeasureImpl(si,...args),false)})}
+function chordLineStart(si,...args){return editorMutation('chordLineStart',()=>{return chordHistoryAction(si,'Akkoorden bewerken',()=>chordLineStartImpl(si,...args),false)})}
+function addChordLine(si,...args){return editorMutation('addChordLine',()=>{return chordHistoryAction(si,'Akkoorden bewerken',()=>addChordLineImpl(si,...args),true)})}
+function removeChordLine(si,...args){return editorMutation('removeChordLine',()=>{return chordHistoryAction(si,'Akkoorden bewerken',()=>removeChordLineImpl(si,...args),true)})}
+function duplicateChordLine(si,...args){return editorMutation('duplicateChordLine',()=>{return chordHistoryAction(si,'Akkoorden bewerken',()=>duplicateChordLineImpl(si,...args),true)})}
+function moveChordLine(si,...args){return editorMutation('moveChordLine',()=>{return chordHistoryAction(si,'Akkoorden bewerken',()=>moveChordLineImpl(si,...args),true)})}
+function equalChordMeasures(si,...args){return editorMutation('equalChordMeasures',()=>{return chordHistoryAction(si,'Akkoorden bewerken',()=>equalChordMeasuresImpl(si,...args),false)})}
+function addChordMeasure(si,...args){return editorMutation('addChordMeasure',()=>{return chordHistoryAction(si,'Akkoorden bewerken',()=>addChordMeasureImpl(si,...args),true)})}
+function removeChordMeasure(si,...args){return editorMutation('removeChordMeasure',()=>{return chordHistoryAction(si,'Akkoorden bewerken',()=>removeChordMeasureImpl(si,...args),true)})}
 let riffMeasureClipboard=null;
 const RIFF_HISTORY_LIMIT=100;
 const riffHistory={record:null,undo:[],redo:[],transaction:null};
@@ -7768,27 +7768,27 @@ function beginRiffGroupSlider(si,li,mi,kind){
   if(!beginRiffHistory(si,kind==='position'?'Geselecteerde noten verplaatsen':'Afstand geselecteerde noten'))return false;
   riffGroupDrag={si,li,mi,kind,measure,notes:[...notes],baseline:notes.map(riffPositionNumber)};return true;
 }
-function inputRiffGroupSlider(si,li,mi,kind,value){
+function inputRiffGroupSlider(si,li,mi,kind,value){return editorMutation('inputRiffGroupSlider',()=>{
   if(!beginRiffGroupSlider(si,li,mi,kind))return;
   const drag=riffGroupDrag;if(!drag||drag.measure!==riffMeasureAt(si,li,mi)||drag.kind!==kind)return;
   if(applyRiffGroupTransform(drag.measure,drag.notes,drag.baseline,kind,value)){updateRiffNotePositionFields(si,li,mi,drag.measure,drag.notes);schedulePreview(0)}
-}
+})}
 function commitRiffGroupSlider(){
   if(!riffGroupDrag)return;
   const {si,li,mi}=riffGroupDrag;riffGroupDrag=null;commitRiffHistory();refreshRiffSelectionUi(si,li,mi);updateRiffHistoryControls();
 }
-function stepRiffGroup(si,li,mi,kind,direction){
+function stepRiffGroup(si,li,mi,kind,direction){return editorMutation('stepRiffGroup',()=>{
   const measure=riffMeasureAt(si,li,mi),geometry=riffGroupGeometry(measure);if(!geometry.notes.length)return;
   const value=kind==='position'
     ? Math.max(geometry.minDelta,Math.min(geometry.maxDelta,Number(direction)))
     : Math.max(0,Math.min(geometry.maxScale,1+(Number(direction)*.1)));
   runRiffEdit(si,kind==='position'?'Geselecteerde noten verplaatsen':'Afstand geselecteerde noten',()=>applyRiffGroupTransform(measure,geometry.notes,geometry.positions,kind,value));
-}
-function fillRiffMeasure(si,li,mi){
+})}
+function fillRiffMeasure(si,li,mi){return editorMutation('fillRiffMeasure',()=>{
   const measure=riffMeasureAt(si,li,mi),geometry=riffGroupGeometry(measure,measure?.notes||[]);if(geometry.span<=0)return;
   runRiffEdit(si,'Maat uitvullen',()=>applyRiffPositionTransform(measure,geometry.notes,geometry.positions,geometry.left,100/geometry.span,0));
-}
-function duplicateSelectedRiffNotes(si,li,mi){
+})}
+function duplicateSelectedRiffNotes(si,li,mi){return editorMutation('duplicateSelectedRiffNotes',()=>{
   const measure=riffMeasureAt(si,li,mi),geometry=riffGroupGeometry(measure);if(!geometry.notes.length)return;
   const allPositions=(measure.notes||[]).map(riffPositionNumber),rightmost=allPositions.length?Math.max(...allPositions):0,offset=rightmost+8-geometry.left;
   if(geometry.right+offset>100+1e-9){riffMeasureFeedback.set(measure,'Onvoldoende ruimte: het volledige geselecteerde patroon past niet meer in deze maat.');render();return}
@@ -7796,8 +7796,8 @@ function duplicateSelectedRiffNotes(si,li,mi){
     const copies=geometry.notes.map((note,index)=>({...structuredClone(note),position:percentPosition(geometry.positions[index]+offset,geometry.positions[index])}));
     measure.notes.push(...copies);riffSelection.measure=measure;riffSelection.notes=new Set(copies);riffMeasureFeedback.delete(measure);return true;
   });
-}
-function deleteSelectedRiffNotes(si,li,mi){
+})}
+function deleteSelectedRiffNotes(si,li,mi){return editorMutation('deleteSelectedRiffNotes',()=>{
   const measure=riffMeasureAt(si,li,mi),notes=selectedRiffNotes(measure);if(!notes.length)return;
   const selected=new Set(notes);
   runRiffEdit(si,'Geselecteerde noten verwijderen',section=>{
@@ -7807,7 +7807,7 @@ function deleteSelectedRiffNotes(si,li,mi){
     riffMeasureFeedback.delete(measure);
     return target.notes.length!==before;
   },{clearSelection:true});
-}
+})}
 function emptyRiffMeasure(end='100%'){return {end,notes:[],labels:[],markers:[],below:[]}}
 function ensureSimpleRiffLines(section){
   if(!Array.isArray(section.lines)||!section.lines.length){
@@ -7863,57 +7863,57 @@ function ensureRiffMeasures(line){
   delete line.notes;delete line.bars;delete line.labels;delete line.markers;delete line.below;
   return line.measures;
 }
-function addRiffLine(si){runRiffEdit(si,'Tab-/riffregel toevoegen',section=>{ensureSimpleRiffLines(section).push({measures:[emptyRiffMeasure()],startBar:'single',endBar:'single'})},{clearSelection:true,structureChanged:true})}
-function removeRiffLine(si,li){runRiffEdit(si,'Tab-/riffregel verwijderen',section=>{const lines=ensureSimpleRiffLines(section);if(!lines[li])return false;lines.splice(li,1);if(!lines.length)lines.push({measures:[emptyRiffMeasure()],startBar:'single',endBar:'single'})},{clearSelection:true,structureChanged:true})}
-function duplicateRiffLine(si,li){runRiffEdit(si,'Tab-/riffregel dupliceren',section=>{const lines=ensureSimpleRiffLines(section);if(!lines[li])return false;lines.splice(li+1,0,structuredClone(lines[li]))},{clearSelection:true,structureChanged:true})}
-function moveRiffLine(si,li,d){runRiffEdit(si,'Tab-/riffregel verplaatsen',section=>{const lines=ensureSimpleRiffLines(section),j=li+d;if(j<0||j>=lines.length)return false;[lines[li],lines[j]]=[lines[j],lines[li]]},{clearSelection:true,structureChanged:true})}
-function riffLine(si,li,k,v){mutateRiffWithOptionalTransaction(si,'Tab-/riffregel bewerken',section=>{const line=ensureSimpleRiffLines(section)[li];if(v==='')delete line[k];else line[k]=v});schedulePreview(k==='startBar'||k==='endBar'?0:320)}
+function addRiffLine(si){return editorMutation('addRiffLine',()=>{runRiffEdit(si,'Tab-/riffregel toevoegen',section=>{ensureSimpleRiffLines(section).push({measures:[emptyRiffMeasure()],startBar:'single',endBar:'single'})},{clearSelection:true,structureChanged:true})})}
+function removeRiffLine(si,li){return editorMutation('removeRiffLine',()=>{runRiffEdit(si,'Tab-/riffregel verwijderen',section=>{const lines=ensureSimpleRiffLines(section);if(!lines[li])return false;lines.splice(li,1);if(!lines.length)lines.push({measures:[emptyRiffMeasure()],startBar:'single',endBar:'single'})},{clearSelection:true,structureChanged:true})})}
+function duplicateRiffLine(si,li){return editorMutation('duplicateRiffLine',()=>{runRiffEdit(si,'Tab-/riffregel dupliceren',section=>{const lines=ensureSimpleRiffLines(section);if(!lines[li])return false;lines.splice(li+1,0,structuredClone(lines[li]))},{clearSelection:true,structureChanged:true})})}
+function moveRiffLine(si,li,d){return editorMutation('moveRiffLine',()=>{runRiffEdit(si,'Tab-/riffregel verplaatsen',section=>{const lines=ensureSimpleRiffLines(section),j=li+d;if(j<0||j>=lines.length)return false;[lines[li],lines[j]]=[lines[j],lines[li]]},{clearSelection:true,structureChanged:true})})}
+function riffLine(si,li,k,v){return editorMutation('riffLine',()=>{mutateRiffWithOptionalTransaction(si,'Tab-/riffregel bewerken',section=>{const line=ensureSimpleRiffLines(section)[li];if(v==='')delete line[k];else line[k]=v});schedulePreview(k==='startBar'||k==='endBar'?0:320)})}
 function riffMeasureRanges(line){
   const measures=ensureRiffMeasures(line);let start=0;
   return measures.map((measure,mi)=>{const end=mi===measures.length-1?100:parseFloat(String(measure.end??((mi+1)/measures.length)*100));const safeEnd=Number.isFinite(end)?Math.max(start,Math.min(100,end)):((mi+1)/measures.length)*100;const range={start,end:safeEnd};start=safeEnd;return range});
 }
-function riffMeasure(si,li,mi,k,v){mutateRiffWithOptionalTransaction(si,'Maat bewerken',section=>{const measure=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi];if(!measure)return false;if(v==='')delete measure[k];else measure[k]=v});schedulePreview(k==='endBar'?0:320)}
-function riffMeasureEnd(si,li,mi,v){
+function riffMeasure(si,li,mi,k,v){return editorMutation('riffMeasure',()=>{mutateRiffWithOptionalTransaction(si,'Maat bewerken',section=>{const measure=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi];if(!measure)return false;if(v==='')delete measure[k];else measure[k]=v});schedulePreview(k==='endBar'?0:320)})}
+function riffMeasureEnd(si,li,mi,v){return editorMutation('riffMeasureEnd',()=>{
   const raw=parseFloat(String(v??''));if(!Number.isFinite(raw))return;
   mutateRiffWithOptionalTransaction(si,'Maatstreep verplaatsen',section=>{const line=ensureSimpleRiffLines(section)[li],measures=ensureRiffMeasures(line);if(mi<0||mi>=measures.length-1)return false;const ranges=riffMeasureRanges(line),start=ranges[mi].start,nextEnd=ranges[mi+1].end,clamped=Math.max(start+1,Math.min(nextEnd-1,raw));measures[mi].end=percentPosition(clamped,clamped)});schedulePreview(320);
-}
+})}
 function splitRiffMeasure(si,li,mi,copyContent){
   const section=riffSection(si),line=section&&ensureSimpleRiffLines(section)[li],measures=line&&ensureRiffMeasures(line),measure=measures?.[mi];if(!measure)return;
   const range=riffMeasureRanges(line)[mi];if(range.end-range.start<2.5)return alert('Deze maat is te smal om nog te splitsen.');
   runRiffEdit(si,copyContent?'Maat dupliceren':'Maatstreep toevoegen',target=>{const targetLine=ensureSimpleRiffLines(target)[li],targetMeasures=ensureRiffMeasures(targetLine),targetMeasure=targetMeasures[mi],targetRange=riffMeasureRanges(targetLine)[mi],mid=targetRange.start+(targetRange.end-targetRange.start)/2,oldEnd=percentPosition(targetRange.end,targetRange.end),oldEndBar=targetMeasure.endBar;targetMeasure.end=percentPosition(mid,mid);targetMeasure.endBar='single';const inserted=copyContent?structuredClone(targetMeasure):emptyRiffMeasure(oldEnd);inserted.end=oldEnd;if(oldEndBar)inserted.endBar=oldEndBar;else delete inserted.endBar;if(copyContent){inserted.notes=structuredClone(targetMeasure.notes||[]);inserted.labels=structuredClone(targetMeasure.labels||[]);inserted.markers=structuredClone(targetMeasure.markers||[]);inserted.below=structuredClone(targetMeasure.below||[])}targetMeasures.splice(mi+1,0,inserted)},{clearSelection:true,structureChanged:true});
   return true;
 }
-function addRiffMeasureAfter(si,li,mi){if(splitRiffMeasure(si,li,mi,false))focusNewRiffAnnotation(si,li,mi,'boundary')}
-function duplicateRiffMeasure(si,li,mi){splitRiffMeasure(si,li,mi,true)}
-function removeRiffMeasure(si,li,mi){
+function addRiffMeasureAfter(si,li,mi){return editorMutation('addRiffMeasureAfter',()=>{if(splitRiffMeasure(si,li,mi,false))focusNewRiffAnnotation(si,li,mi,'boundary')})}
+function duplicateRiffMeasure(si,li,mi){return editorMutation('duplicateRiffMeasure',()=>{splitRiffMeasure(si,li,mi,true)})}
+function removeRiffMeasure(si,li,mi){return editorMutation('removeRiffMeasure',()=>{
   const section=riffSection(si),line=section&&ensureSimpleRiffLines(section)[li],measures=line&&ensureRiffMeasures(line);
   if(!measures||measures.length<=1||mi<0||mi>=measures.length)return;
   const nextIndex=Math.min(mi,measures.length-2);
   if(runRiffEdit(si,'Maat verwijderen',()=>{measures.splice(mi,1);measures.at(-1).end='100%'},{clearSelection:true,structureChanged:true})){
     requestAnimationFrame(()=>editor.querySelector(`[data-collapse-level="measure"][data-si="${si}"][data-li="${li}"][data-mi="${nextIndex}"] > .riff-group-editor > .collapse-toggle`)?.focus({preventScroll:true}));
   }
-}
+})}
 function remapMeasureItems(items,start,end,newStart,newEnd){
   const width=Math.max(.0001,end-start),newWidth=Math.max(.0001,newEnd-newStart);
   return (items||[]).map(item=>{const local=parseFloat(String(item.position??0));const safe=Number.isFinite(local)?Math.max(0,Math.min(100,local)):0;const absolute=start+(safe/100)*width;return {...structuredClone(item),position:percentPosition(((absolute-newStart)/newWidth)*100,0)}});
 }
-function mergeRiffMeasures(si,li,mi){
+function mergeRiffMeasures(si,li,mi){return editorMutation('mergeRiffMeasures',()=>{
   const section=riffSection(si),line=section&&ensureSimpleRiffLines(section)[li],measures=line&&ensureRiffMeasures(line);if(!measures||mi<0||mi>=measures.length-1)return;
   runRiffEdit(si,'Maatstreep verwijderen',target=>{const targetLine=ensureSimpleRiffLines(target)[li],targetMeasures=ensureRiffMeasures(targetLine),ranges=riffMeasureRanges(targetLine),left=targetMeasures[mi],right=targetMeasures[mi+1],leftRange=ranges[mi],rightRange=ranges[mi+1],mergedStart=leftRange.start,mergedEnd=rightRange.end;for(const key of ['notes','labels','markers','below'])left[key]=[...remapMeasureItems(left[key],leftRange.start,leftRange.end,mergedStart,mergedEnd),...remapMeasureItems(right[key],rightRange.start,rightRange.end,mergedStart,mergedEnd)].sort((a,b)=>parseFloat(a.position)-parseFloat(b.position));left.end=percentPosition(mergedEnd,mergedEnd);if(right.endBar)left.endBar=right.endBar;else delete left.endBar;targetMeasures.splice(mi+1,1);targetMeasures[targetMeasures.length-1].end='100%'},{clearSelection:true,structureChanged:true});
-}
-function riffAnnotation(si,li,mi,key,ii,field,v){mutateRiffWithOptionalTransaction(si,'Maatannotatie bewerken',section=>{const measure=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi];measure[key]=measure[key]||[];if(!measure[key][ii])return false;if(field==='position')measure[key][ii][field]=percentPosition(v,key==='below'?95:50);else measure[key][ii][field]=v});schedulePreview(field==='position'||field==='text'?320:0)}
+})}
+function riffAnnotation(si,li,mi,key,ii,field,v){return editorMutation('riffAnnotation',()=>{mutateRiffWithOptionalTransaction(si,'Maatannotatie bewerken',section=>{const measure=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi];measure[key]=measure[key]||[];if(!measure[key][ii])return false;if(field==='position')measure[key][ii][field]=percentPosition(v,key==='below'?95:50);else measure[key][ii][field]=v});schedulePreview(field==='position'||field==='text'?320:0)})}
 function focusNewRiffAnnotation(si,li,mi,kind){requestAnimationFrame(()=>{const measure=editor.querySelector(`[data-collapse-level="measure"][data-si="${si}"][data-li="${li}"][data-mi="${mi}"]`);const field=kind==='boundary'?measure?.querySelector('.riff-boundary-editor input'):measure?.querySelector(`[data-riff-annotations="${kind}"] .note-row:last-child input, [data-riff-annotations="${kind}"] .note-row:last-child select`);field?.focus()})}
-function addRiffLabel(si,li,mi){runRiffEdit(si,'Tekst boven toevoegen',section=>{const measure=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi];(measure.labels||(measure.labels=[])).push({position:'50%',text:''})});focusNewRiffAnnotation(si,li,mi,'labels')}
-function addRiffMarker(si,li,mi){runRiffEdit(si,'Navigatieteken toevoegen',section=>{const measure=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi];(measure.markers||(measure.markers=[])).push({position:'0%',type:'segno'})});focusNewRiffAnnotation(si,li,mi,'markers')}
-function addRiffBelow(si,li,mi){runRiffEdit(si,'Tekst onder toevoegen',section=>{const measure=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi];(measure.below||(measure.below=[])).push({position:'95%',text:''})});focusNewRiffAnnotation(si,li,mi,'below')}
-function removeRiffAnnotation(si,li,mi,key,ii){runRiffEdit(si,'Maatannotatie verwijderen',section=>{const measure=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi];if(!measure[key]?.[ii])return false;measure[key].splice(ii,1)})}
-function riffNote(si,li,mi,ni,k,v){mutateRiffWithOptionalTransaction(si,'Noot bewerken',section=>{const note=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi].notes[ni];if(!note)return false;note[k]=k==='position'?percentPosition(v,10):v});schedulePreview(k==='string'||k==='type'?0:320)}
-function addRiffNote(si,li,mi,btn){runRiffEdit(si,'Noot toevoegen',section=>{const notes=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi].notes,previous=notes.at(-1)?.position??'10%';notes.push({position:previous,string:6,fret:'0',type:'standard'})});requestAnimationFrame(()=>{const measure=editor.querySelector(`[data-collapse-level="measure"][data-si="${si}"][data-li="${li}"][data-mi="${mi}"]`);const fields=measure?.querySelectorAll('.note-position');fields?.[fields.length-1]?.focus();fields?.[fields.length-1]?.select()})}
-function removeRiffNote(si,li,mi,ni){const measure=riffMeasureAt(si,li,mi),note=measure?.notes?.[ni];runRiffEdit(si,'Noot verwijderen',section=>{const notes=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi].notes;if(!notes[ni])return false;notes.splice(ni,1);if(note)riffSelection.notes.delete(note)})}
+function addRiffLabel(si,li,mi){return editorMutation('addRiffLabel',()=>{runRiffEdit(si,'Tekst boven toevoegen',section=>{const measure=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi];(measure.labels||(measure.labels=[])).push({position:'50%',text:''})});focusNewRiffAnnotation(si,li,mi,'labels')})}
+function addRiffMarker(si,li,mi){return editorMutation('addRiffMarker',()=>{runRiffEdit(si,'Navigatieteken toevoegen',section=>{const measure=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi];(measure.markers||(measure.markers=[])).push({position:'0%',type:'segno'})});focusNewRiffAnnotation(si,li,mi,'markers')})}
+function addRiffBelow(si,li,mi){return editorMutation('addRiffBelow',()=>{runRiffEdit(si,'Tekst onder toevoegen',section=>{const measure=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi];(measure.below||(measure.below=[])).push({position:'95%',text:''})});focusNewRiffAnnotation(si,li,mi,'below')})}
+function removeRiffAnnotation(si,li,mi,key,ii){return editorMutation('removeRiffAnnotation',()=>{runRiffEdit(si,'Maatannotatie verwijderen',section=>{const measure=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi];if(!measure[key]?.[ii])return false;measure[key].splice(ii,1)})})}
+function riffNote(si,li,mi,ni,k,v){return editorMutation('riffNote',()=>{mutateRiffWithOptionalTransaction(si,'Noot bewerken',section=>{const note=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi].notes[ni];if(!note)return false;note[k]=k==='position'?percentPosition(v,10):v});schedulePreview(k==='string'||k==='type'?0:320)})}
+function addRiffNote(si,li,mi,btn){return editorMutation('addRiffNote',()=>{runRiffEdit(si,'Noot toevoegen',section=>{const notes=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi].notes,previous=notes.at(-1)?.position??'10%';notes.push({position:previous,string:6,fret:'0',type:'standard'})});requestAnimationFrame(()=>{const measure=editor.querySelector(`[data-collapse-level="measure"][data-si="${si}"][data-li="${li}"][data-mi="${mi}"]`);const fields=measure?.querySelectorAll('.note-position');fields?.[fields.length-1]?.focus();fields?.[fields.length-1]?.select()})})}
+function removeRiffNote(si,li,mi,ni){return editorMutation('removeRiffNote',()=>{const measure=riffMeasureAt(si,li,mi),note=measure?.notes?.[ni];runRiffEdit(si,'Noot verwijderen',section=>{const notes=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi].notes;if(!notes[ni])return false;notes.splice(ni,1);if(note)riffSelection.notes.delete(note)})})}
 function copyRiffMeasure(si,li,mi){const measure=ensureRiffMeasures(ensureSimpleRiffLines(get().sections[si])[li])[mi];if(!measure)return;riffMeasureClipboard={notes:structuredClone(measure.notes||[]),labels:structuredClone(measure.labels||[]),markers:structuredClone(measure.markers||[]),below:structuredClone(measure.below||[])};render()}
-function pasteRiffMeasure(si,li,mi){if(!riffMeasureClipboard)return;runRiffEdit(si,'Maat plakken',section=>{const measure=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi];if(!measure)return false;measure.notes=structuredClone(riffMeasureClipboard.notes||[]);measure.labels=structuredClone(riffMeasureClipboard.labels||[]);measure.markers=structuredClone(riffMeasureClipboard.markers||[]);measure.below=structuredClone(riffMeasureClipboard.below||[])},{clearSelection:true})}
+function pasteRiffMeasure(si,li,mi){return editorMutation('pasteRiffMeasure',()=>{if(!riffMeasureClipboard)return;runRiffEdit(si,'Maat plakken',section=>{const measure=ensureRiffMeasures(ensureSimpleRiffLines(section)[li])[mi];if(!measure)return false;measure.notes=structuredClone(riffMeasureClipboard.notes||[]);measure.labels=structuredClone(riffMeasureClipboard.labels||[]);measure.markers=structuredClone(riffMeasureClipboard.markers||[]);measure.below=structuredClone(riffMeasureClipboard.below||[])},{clearSelection:true})})}
 
-function addMeasure(si,type){get().sections[si].measures.push(type==='tab'?{notes:[]}:{chords:[]});render()}function removeMeasure(si,mi){get().sections[si].measures.splice(mi,1);render()}function note(si,mi,ni,k,v){const s=get().sections[si],a=mi===null?s.notes:s.measures[mi].notes;a[ni][k]=v;schedulePreview(k==='string'||k==='type'?0:320)}function addNote(si,mi,btn){const s=get().sections[si],a=mi===null?s.notes:s.measures[mi].notes,previous=a.at(-1)?.position??(mi===null?'10%':'1');a.push({position:previous,string:6,fret:'0',type:'standard'});render();requestAnimationFrame(()=>{const root=mi===null?editor.querySelectorAll('.block')[si]:editor.querySelectorAll('.block')[si].querySelectorAll('.subbox')[mi];const fields=root.querySelectorAll('.note-position');fields[fields.length-1]?.focus();fields[fields.length-1]?.select()})}function removeNote(si,mi,ni){const s=get().sections[si],a=mi===null?s.notes:s.measures[mi].notes;a.splice(ni,1);render()}
+function addMeasure(si,type){return editorMutation('addMeasure',()=>{get().sections[si].measures.push(type==='tab'?{notes:[]}:{chords:[]});render()})}function removeMeasure(si,mi){return editorMutation('removeMeasure',()=>{get().sections[si].measures.splice(mi,1);render()})}function note(si,mi,ni,k,v){return editorMutation('note',()=>{const s=get().sections[si],a=mi===null?s.notes:s.measures[mi].notes;a[ni][k]=v;schedulePreview(k==='string'||k==='type'?0:320)})}function addNote(si,mi,btn){return editorMutation('addNote',()=>{const s=get().sections[si],a=mi===null?s.notes:s.measures[mi].notes,previous=a.at(-1)?.position??(mi===null?'10%':'1');a.push({position:previous,string:6,fret:'0',type:'standard'});render();requestAnimationFrame(()=>{const root=mi===null?editor.querySelectorAll('.block')[si]:editor.querySelectorAll('.block')[si].querySelectorAll('.subbox')[mi];const fields=root.querySelectorAll('.note-position');fields[fields.length-1]?.focus();fields[fields.length-1]?.select()})})}function removeNote(si,mi,ni){return editorMutation('removeNote',()=>{const s=get().sections[si],a=mi===null?s.notes:s.measures[mi].notes;a.splice(ni,1);render()})}
 
 function chordLibrary(){
   projectData.chords=FretFlow.normalizeChordLibrary(projectData.chords||FretFlow.emptyChordData());
