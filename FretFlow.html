@@ -6700,8 +6700,117 @@ function restoreTabSnapshot(record,kind,snapshot){
   for(const key of Object.keys(record))if(tabHistoryEligibleField(key,kind)&&!Object.prototype.hasOwnProperty.call(value,key))delete record[key];
   for(const key of Object.keys(value))Object.defineProperty(record,key,{value:value[key],enumerable:true,writable:true,configurable:true});
 }
+// Inactive until the editor coordinator adopts it. Runtime identities stay outside snapshots.
+const MAX_UNDO_STEPS = 20;
+function createTabHistory(initialSession){
+  let session=initialSession,undo=[],redo=[],transaction=null,pendingReplay=null;
+  const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  function snapshot(value){
+    const copy=captureTabSnapshot(value,session.kind);
+    const freeze=value=>{if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value)}return value};
+    return freeze(copy);
+  }
+  function reset(nextSession=session){session=nextSession;undo=[];redo=[];transaction=null;pendingReplay=null}
+  function begin(before,identity=null){
+    if(!session||transaction||pendingReplay||!before)return false;
+    const value=snapshot(before);transaction={before:value,after:value,beforeIdentity:identity,afterIdentity:identity};return true;
+  }
+  function update(after,identity=null){if(!session||!transaction||pendingReplay||!after)return false;transaction.after=snapshot(after);transaction.afterIdentity=identity;return true}
+  function complete(){
+    if(!transaction||pendingReplay)return false;
+    const entry=transaction;transaction=null;
+    if(equal(entry.before,entry.after))return false;
+    undo.push(Object.freeze(entry));if(undo.length>MAX_UNDO_STEPS)undo.shift();redo=[];return true;
+  }
+  function consume(change){
+    if(!session||!change||change.project!==session.project)return false;
+    if(change.invalidation?.referenceRecords?.includes(session.record)) {reset();return false}
+    if(change.scope!=='tab'||change.session!==session||change.classification!=='edit'||change.invalidation?.content||change.details||change.changed!==true||!change.before||!change.after||pendingReplay)return false;
+    if(transaction){update(change.after,change.context?.afterIdentity);return true}
+    begin(change.before,change.context?.beforeIdentity);update(change.after,change.context?.afterIdentity);return complete();
+  }
+  function prepare(direction){
+    if(!session||pendingReplay||!['undo','redo'].includes(direction))return null;
+    complete();const source=direction==='undo'?undo:redo,entry=source.at(-1);if(!entry)return null;
+    pendingReplay=Object.freeze({direction,target:direction==='undo'?entry.before:entry.after,identity:direction==='undo'?entry.beforeIdentity:entry.afterIdentity});return pendingReplay;
+  }
+  function finish(ticket,success){
+    if(!pendingReplay||ticket!==pendingReplay)return false;
+    const direction=ticket.direction;pendingReplay=null;if(!success)return false;
+    const source=direction==='undo'?undo:redo,destination=direction==='undo'?redo:undo;
+    destination.push(source.pop());return true;
+  }
+  return {consume,begin,update,complete,prepare,finish,reset,dispose(){reset(null)},stats(){return {active:!!session,undo:undo.length,redo:redo.length,transaction:!!transaction,replay:!!pendingReplay,transactionChanged:!!transaction&&!equal(transaction.before,transaction.after)}}};
+}
+// Optional interaction adapter. It is not connected to the production editor yet.
+function createHistoryInteractions(history,session,root,onUpdate=()=>{}){
+  let group=null,action=null,gesture=null,disconnect=null;
+  const same=(a,b)=>!!a&&!!b&&a.owner===b.owner&&a.path===b.path;
+  function fieldKey(target){
+    if(!target||!root.contains(target))return null;
+    const node=target.closest('[data-collapse-level]');
+    const owner=node?editorCollapseTarget(node.dataset.collapseLevel,Number(node.dataset.si??-1),Number(node.dataset.li??-1),Number(node.dataset.mi??-1)):session.record;
+    if(!owner)return null;
+    const parts=[];let element=target,stop=node||root;
+    while(element&&element!==stop){let index=0,previous=element.previousElementSibling;while(previous){index++;previous=previous.previousElementSibling}parts.push(index);element=element.parentElement}
+    return element===stop?{owner:presentationIdentity(owner),path:parts.reverse().join('.')}:null;
+  }
+  function kind(target){
+    if(target?.matches?.('input[type="range"]'))return 'slider';
+    if(target?.matches?.('textarea,input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="button"]):not([type="submit"])'))return 'field';
+    return null;
+  }
+  function close(){history.complete();group=null;gesture=null;onUpdate()}
+  function startGroup(key,type){if(!same(group?.key,key)||group?.type!==type){close();group={key,type}}}
+  function capture(event){
+    const target=event.target,type=event.type,k=kind(target),key=k?fieldKey(target):null;
+    if(type==='focusin'){if(group&&!same(group.key,key))close();return}
+    if(type==='focusout'){
+      if(group&&same(group.key,key)&&!same(key,fieldKey(event.relatedTarget))){
+        // A render can replace the focused node during its own input handler.
+        queueMicrotask(()=>{if(target.isConnected!==false&&group&&same(group.key,key)&&!same(key,fieldKey(root.ownerDocument?.activeElement)))close()});
+      }
+      return;
+    }
+    if((type==='pointerdown'||type==='touchstart')&&k==='slider'&&key){
+      if(!gesture||!same(gesture.key,key)){startGroup(key,'slider');gesture={key,mode:'pointer'}}return;
+    }
+    if(type==='keydown'&&k==='slider'&&key&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(event.key)){
+      if(!gesture||!same(gesture.key,key)){startGroup(key,'slider');gesture={key,mode:'keyboard'}}return;
+    }
+    if(type==='input'||type==='change'){
+      // Native dispatch may run microtasks between capture and the target handler.
+      // Bubbling clears the context normally; the task is a fallback if propagation stops.
+      if(k&&key){startGroup(key,k);action={key,type:k,event};setTimeout(()=>{if(action?.event===event)action=null},0);return}
+      close();action={event};setTimeout(()=>{if(action?.event===event)action=null},0);return;
+    }
+    if(type==='click'&&!k){close();action={event};setTimeout(()=>{if(action?.event===event)action=null},0)}
+  }
+  function bubble(event){
+    if(action?.event===event)action=null;
+    if(event.type==='change'&&kind(event.target)==='slider'&&!gesture)close();
+    if((event.type==='pointerup'||event.type==='pointercancel'||event.type==='touchend'||event.type==='touchcancel')&&gesture?.mode==='pointer')close();
+    if(event.type==='keyup'&&gesture?.mode==='keyboard'&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown'].includes(event.key))close();
+  }
+  function consume(change){
+    if(change?.scope==='tab'&&change.session===session&&change.classification==='edit'&&change.changed===true&&action?.key&&group&&same(action.key,group.key)&&!history.stats().transaction)history.begin(change.before,change.context?.beforeIdentity);
+    else if(change?.scope==='tab'&&change.session===session&&change.classification==='edit'&&!action?.key)close();
+    const result=history.consume(change);onUpdate();return result;
+  }
+  function connect(doc,controls=[]){
+    if(disconnect)disconnect();
+    const listeners=[];const on=(element,type,listener,capturePhase)=>{element.addEventListener(type,listener,capturePhase);listeners.push(()=>element.removeEventListener(type,listener,capturePhase))};
+    for(const type of ['focusin','focusout','pointerdown','touchstart','keydown','input','change','click'])on(root,type,capture,true);
+    for(const type of ['input','change','click'])on(root,type,bubble,false);
+    for(const type of ['pointerup','pointercancel','touchend','touchcancel','keyup'])on(doc,type,bubble,false);
+    for(const control of controls)on(control,'click',close,true);
+    disconnect=()=>{listeners.forEach(remove=>remove());close();action=null;disconnect=null};return disconnect;
+  }
+  return {consume,capture,bubble,close,connect,lifecycle(type,changedSession){if(changedSession===session&&(type==='end'||type==='baseline'))close()},dispose(){if(disconnect)disconnect();else close();action=null}};
+}
 // Direct hooks are intentionally single-consumer and hold no event history.
 const FretFlowChangeCoordinator={completion:null,lifecycle:null};
+var productionTabHistory=null;
 if(typeof window!=='undefined')window.FretFlowChangeCoordinator=FretFlowChangeCoordinator;
 function reportChangeFailure(stage,error){console.error('FretFlow change processing failed ('+stage+'):',error)}
 function deliverLifecycle(type,session){try{FretFlowChangeCoordinator.lifecycle?.({type,project:session.project,session,record:session.record})}catch(error){reportChangeFailure('lifecycle',error)}
@@ -6725,6 +6834,7 @@ function createTabMutationBoundary(register,observeNoop=()=>{},onStart=()=>{}){
     let before=null;
     try{before=captureTabSnapshot(session.record,session.kind)}catch(error){reportChangeFailure('before snapshot',error)}
     const command={project:session.project,session,scope:'tab',operation,classification,before,context:null,invalidation,outcome:'completed'};
+    if(productionTabHistory&&session.kind==='native')command.context={beforeIdentity:{tree:presentationIdentityTree(session.record),presentation:captureNativePresentation(session.record)}};
     try{onStart(command)}catch(error){reportChangeFailure('boundary start',error)}
     active=command;
     try{return action()}
@@ -6733,6 +6843,7 @@ function createTabMutationBoundary(register,observeNoop=()=>{},onStart=()=>{}){
       active=null;
       let after=null,changed=null;
       try{after=captureTabSnapshot(session.record,session.kind);if(before!==null)changed=JSON.stringify(before)!==JSON.stringify(after)}catch(error){reportChangeFailure('after snapshot',error)}
+      if(command.context)command.context.afterIdentity={tree:presentationIdentityTree(session.record),presentation:captureNativePresentation(session.record)};
       try{(changed===false?observeNoop:register)({...command,after,changed})}catch(error){reportChangeFailure('completion',error)}
     }
   };
@@ -7287,7 +7398,8 @@ function commitCurrentRecordMetadata(creating=false){const action=()=>{
   const candidate={...metadata,ampPresets:FretFlow.normalizeAmpPresets(r.ampPresets)};
   if(candidate.footer===undefined)delete candidate.footer;
   if(candidate.tuning===undefined)delete candidate.tuning;
-  Object.assign(r,candidate,{id});
+  const previousId=r.id;Object.assign(r,candidate,{id});
+  if(!creating&&typeof builderReturnState!=='undefined'&&builderReturnState?.tabId===previousId)builderReturnState.tabId=id;
   if(creating){records().push(r);draftRecord=null;current=id;initializeEditorOverview(r);registerProjectChange('native-promote',{record:r});deliverLifecycle('baseline',syncEditorSession())}else current=id;
   if(!creating&&FretFlow.tagCanonicalMap&&FretFlow.normalizeTags)r.tags=FretFlow.normalizeTags(r.tags||[],FretFlow.tagCanonicalMap(projectData),r.kind==='pdf'?'pdf':'native');
   render();return true;
@@ -7693,6 +7805,12 @@ function restoreRiffSnapshot(section,snapshot,preserveExpansion=false){
 function validRiffHistoryEntry(entry){return !!entry&&entry.record===get()&&entry.record?.sections?.includes(entry.section)}
 function pruneRiffHistory(stack){while(stack.length&&!validRiffHistoryEntry(stack.at(-1)))stack.pop()}
 function updateRiffHistoryControls(){
+  if(typeof productionTabHistory!=='undefined'&&productionTabHistory){
+    const state=productionTabHistory.stats();
+    document.querySelectorAll('[data-riff-undo]').forEach(button=>{button.disabled=!(state.undo||state.transactionChanged);button.title=button.disabled?'Niets om ongedaan te maken':'Ongedaan maken'});
+    document.querySelectorAll('[data-riff-redo]').forEach(button=>{button.disabled=!state.redo||state.transactionChanged;button.title=button.disabled?'Niets om opnieuw uit te voeren':'Opnieuw uitvoeren'});
+    return;
+  }
   ensureRiffEditorContext();
   pruneRiffHistory(riffHistory.undo);pruneRiffHistory(riffHistory.redo);
   document.querySelectorAll('[data-riff-undo]').forEach(button=>{button.disabled=!riffHistory.undo.length;button.title=riffHistory.undo.length?`Ongedaan maken: ${riffHistory.undo.at(-1).label}`:'Niets om ongedaan te maken'});
@@ -7700,6 +7818,7 @@ function updateRiffHistoryControls(){
 }
 function pushRiffHistory(section,before,after,label,structureChanged=false){
   if(!section||riffStateEqual(before,after))return false;
+  if(typeof productionTabHistory!=='undefined'&&productionTabHistory)return true;
   riffHistory.undo.push({record:get(),section,before,after,label,structureChanged});
   if(riffHistory.undo.length>RIFF_HISTORY_LIMIT)riffHistory.undo.shift();
   riffHistory.redo=[];updateRiffHistoryControls();return true;
@@ -8520,6 +8639,7 @@ function beginWorkingDocumentSave(){if(saveFeedbackTimer){clearTimeout(saveFeedb
 function completeWorkingDocumentSave(){if(saveFeedbackTimer)clearTimeout(saveFeedbackTimer);setWorkingDocumentSaveFeedback('Opgeslagen');saveFeedbackTimer=setTimeout(()=>{setWorkingDocumentSaveFeedback('Opslaan');saveFeedbackTimer=null},1750)}
 function resetWorkingDocumentSaveFeedback(){if(saveFeedbackTimer){clearTimeout(saveFeedbackTimer);saveFeedbackTimer=null}setWorkingDocumentSaveFeedback('Opslaan')}
 async function saveProjectAs(){
+  if(typeof productionHistoryInteractions!=='undefined')productionHistoryInteractions?.close();
   if(!projectData)return;
   const suggestedName=defaultFretFilename();
   let handle=null;
@@ -8541,6 +8661,7 @@ async function saveProjectAs(){
   return true;
 }
 async function saveProjectDocument(){
+  if(typeof productionHistoryInteractions!=='undefined')productionHistoryInteractions?.close();
   if(!projectData)return;
   if(!projectDocument.fileHandle){await saveProjectAs();return}
   const serialized=fretSerialization();
@@ -8633,9 +8754,67 @@ function commitCurrentEditorMetadata(){
   if(['native','pdf'].includes(activeKind))return current==='__new__'?confirmDiscardUnsavedMetadata():commitCurrentRecordMetadata();
   return true;
 }
+let productionHistoryInteractions=null,productionHistorySession=null;
+function productionHistoryLifecycle(event){
+  if(event.type==='end'&&event.session===productionHistorySession){
+    productionHistoryInteractions?.dispose();productionTabHistory?.dispose();productionHistoryInteractions=null;productionTabHistory=null;productionHistorySession=null;updateRiffHistoryControls();return;
+  }
+  if(event.type==='begin'){
+    productionHistorySession=event.session;productionTabHistory=createTabHistory(event.session);
+    productionHistoryInteractions=createHistoryInteractions(productionTabHistory,event.session,editor,updateRiffHistoryControls);
+    productionHistoryInteractions.connect(document,[buildApp,saveAsApp,builderUndo,builderRedo]);updateRiffHistoryControls();return;
+  }
+  if(event.type==='baseline'&&event.session===productionHistorySession){productionHistoryInteractions?.close();productionTabHistory?.reset();updateRiffHistoryControls()}
+}
+function productionHistoryCompletion(change){productionHistoryInteractions?.consume(change)}
+FretFlowChangeCoordinator.lifecycle=productionHistoryLifecycle;
+FretFlowChangeCoordinator.completion=productionHistoryCompletion;
+window.FretFlowHistoryDiagnostics=Object.freeze({stats(){const state=productionTabHistory?.stats();return {session:productionHistorySession?.token??null,undo:state?.undo??0,redo:state?.redo??0,transaction:state?.transaction??false}}});
+function capturePendingRecordFields(){
+  const raw=readRecordMetadataInput(),form=recordMetadataFormValue(),stored=storedRecordMetadataValue();if(!raw||!form||!stored)return null;
+  return {raw,dirty:Object.keys(form).filter(key=>JSON.stringify(form[key])!==JSON.stringify(stored[key]))};
+}
+function restorePendingRecordFields(pending){
+  if(!pending)return;
+  const ids={title:'metaTitle',artist:'metaArtist',tags:'metaTags',description:'metaDescription',spotifyUrl:'metaSpotifyUrl',youtubeUrl:'metaYoutubeUrl',youtubeLabel:'metaYoutubeLabel',footer:'metaFooter',tuning:'metaTuning'};
+  for(const key of pending.dirty){
+    if(key==='groups'){for(const input of document.querySelectorAll('input[name="metaGroups"]'))input.checked=pending.raw.groups.includes(input.value);continue}
+    const element=document.getElementById(ids[key]);if(element)element.value=pending.raw[key]??'';
+  }
+}
+function replayTabHistory(direction){
+  const session=syncEditorSession(),history=productionTabHistory,interactions=productionHistoryInteractions;
+  if(!session||session!==productionHistorySession||!history)return false;
+  interactions.close();const ticket=history.prepare(direction);if(!ticket){updateRiffHistoryControls();return false}
+  const record=session.record,before=captureTabSnapshot(record,session.kind),beforeIdentity=session.kind==='native'?presentationIdentityTree(record):null;
+  const presentation=session.kind==='native'?captureNativePresentation(record):null,pending=capturePendingRecordFields(),oldId=record.id;
+  captureEditorWorkspaceScroll();
+  try{
+    editorReplay(direction,()=>{
+      try{
+        restoreTabSnapshot(record,session.kind,ticket.target);
+        if(presentation&&ticket.identity){
+          const previous=ticket.identity.presentation;
+          const bindings=previous?.identityMap===presentation.identityMap?new Map([...previous.bindings,...presentation.bindings]):presentation.bindings;
+          rebindNativePresentation(record,ticket.identity.tree,{...presentation,bindings});
+        }
+        current=record.id;if(builderReturnState?.tabId===oldId)builderReturnState.tabId=record.id;
+        render();restorePendingRecordFields(pending);restoreEditorWorkspaceScroll();
+      }catch(error){
+        restoreTabSnapshot(record,session.kind,before);if(presentation&&beforeIdentity)rebindNativePresentation(record,beforeIdentity,presentation);
+        current=oldId;if(builderReturnState?.tabId===ticket.target.id)builderReturnState.tabId=oldId;throw error;
+      }
+    });
+    history.finish(ticket,true);updateRiffHistoryControls();return true;
+  }catch(error){
+    history.finish(ticket,false);
+    try{render();restorePendingRecordFields(pending);restoreEditorWorkspaceScroll()}catch(restoreError){reportChangeFailure('history rollback display',restoreError)}
+    updateRiffHistoryControls();reportChangeFailure('history replay',error);alert('Ongedaan maken of opnieuw uitvoeren is mislukt.');return false;
+  }
+}
 buildApp.onclick=async()=>{if(!commitCurrentEditorMetadata())return;try{await saveProjectDocument()}catch(err){alert(`Opslaan mislukt: ${err.message}`)}};
-builderUndo.onclick=undoRiffEdit;
-builderRedo.onclick=redoRiffEdit;
+builderUndo.onclick=()=>replayTabHistory('undo');
+builderRedo.onclick=()=>replayTabHistory('redo');
 saveAsApp.onclick=async()=>{if(!commitCurrentEditorMetadata())return;try{await saveProjectAs()}catch(err){alert(`Opslaan mislukt: ${err.message}`)}};
 exportStandaloneApp.onclick=async()=>{if(!confirmDiscardUnsavedMetadata())return;try{await exportStandaloneDocument()}catch(err){alert(`Standalone export mislukt: ${err.message}`)}};
 // Buttons inside editor/library can rerender or navigate; protect unsaved metadata first.
