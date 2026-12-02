@@ -32,6 +32,15 @@ assert(commitCurrentRecordMetadata(true));assert.strictEqual(syncEditorSession()
 goHome();assert(!editorSessions.isCurrent(draft,draft.project,draft.record));
 for(let i=0;i<510;i++)FretFlowChangeDiagnostics.boundary({session:draft,operation:'bounded',changed:false});assert(FretFlowChangeDiagnostics.events().length<=500);
 `,ctx);
+vm.runInContext(`
+current='b';applicationMode='builder';syncEditorSession();FretFlowChangeDiagnostics.enable();FretFlowChangeDiagnostics.clear();FretFlowChangeDiagnostics.observe('baseline');
+editorMutation('outer',()=>{get().title='inside';FretFlowChangeDiagnostics.observe('inside');editorMutation('nested',()=>{get().artist='nested'})});
+FretFlowChangeDiagnostics.observe('after');assert.equal(FretFlowChangeDiagnostics.events().filter(e=>e.type==='coverage-unaccounted').length,0);
+get().title='unregistered-private';FretFlowChangeDiagnostics.observe('test');FretFlowChangeDiagnostics.observe('again');assert.equal(FretFlowChangeDiagnostics.events().filter(e=>e.type==='coverage-unaccounted').length,1);
+editorReplay('undo',()=>{get().title='restored'});editorReplay('redo',()=>{get().title='redone'});editorReplay('undo',()=>{});
+const replay=FretFlowChangeDiagnostics.events().filter(e=>e.classification==='replay');assert.deepEqual(Array.from(replay,e=>e.operation),['undo','redo','undo']);assert.equal(replay[2].type,'boundary-noop');
+assert(!JSON.stringify(FretFlowChangeDiagnostics.events()).includes('unregistered-private'));
+`,ctx);
 // Exercise actual component handlers with the real boundary and diagnostics.
 vm.runInContext([
   between('function syncAmpValueControl(', 'function common('),

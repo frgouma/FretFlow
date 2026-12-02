@@ -5,7 +5,7 @@ const scheduler=html.slice(html.indexOf('function renderPreviewOnly()'),html.ind
 const renderer=html.slice(html.indexOf('async function renderRecordPreview(r)'),html.indexOf('function projectGroups()'));
 let timers=new Map(),seq=0,comparisons=0,resolvePdf;
 const ctx={window:{},performance:{now:()=>++seq},applicationMode:'builder',activeKind:'native',current:'a',chordCategoryMode:false,chordLibraryMode:false,previewRenderGeneration:0,projectData:{chords:{}},record:{id:'a',sections:[]},get(){return ctx.record},setTimeout(fn,delay){const id=++seq;timers.set(id,{fn,delay});return id},clearTimeout(id){timers.delete(id)},editorWorkspaceScroller:()=>null,replaceEditorPreview(){ctx.installs++;ctx.previewRenderGeneration++},installs:0,document:{createElement:()=>({})},FretFlow:{renderNativeRecord:()=>({}),renderPdfRecordPreview:()=>new Promise(resolve=>{resolvePdf=resolve})}};
-vm.createContext(ctx);vm.runInContext(facility+'\nlet previewTimer=null;\n'+scheduler+'\n'+renderer,ctx);
+vm.createContext(ctx);vm.runInContext(html.slice(html.indexOf('const tabHistoryExcludedPdfFields='),html.indexOf('function restoreTabSnapshot('))+'\n'+facility+'\nlet previewTimer=null;\n'+scheduler+'\n'+renderer,ctx);
 const d=ctx.window.FretFlowChangeDiagnostics, events=()=>d.events(), count=type=>events().filter(e=>e.type===type).length;
 (async()=>{
   assert.equal(d.summary().enabled,false);

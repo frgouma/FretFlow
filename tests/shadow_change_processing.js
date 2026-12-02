@@ -5,7 +5,7 @@ let clock=0,nextTimer=0,timers=new Map(),values;
 const record={id:'a',title:'A',artist:'',sections:[],ampPresets:[],custom:{x:1}};
 const project={nativeTabs:[record],pdfTabs:[],project:{spotifyClientId:'client'}};
 const ctx={window:{},performance:{now:()=>clock},applicationMode:'builder',activeKind:'native',current:'a',projectData:project,record,get(){return ctx.record},recordMetadataFormValue:()=>values,FretFlow:{slug:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/-$/,'')},setTimeout(fn,delay){let id=++nextTimer;timers.set(id,{fn,at:clock+delay});return id},clearTimeout:id=>timers.delete(id)};
-vm.createContext(ctx);vm.runInContext(code,ctx);
+vm.createContext(ctx);vm.runInContext(html.slice(html.indexOf('const tabHistoryExcludedPdfFields='),html.indexOf('function restoreTabSnapshot('))+'\n'+code,ctx);
 const d=ctx.window.FretFlowChangeDiagnostics,ev=()=>d.events(),count=t=>ev().filter(e=>e.type===t).length;
 function advance(ms){clock+=ms;for(const [id,t] of [...timers])if(t.at<=clock){timers.delete(id);t.fn()}}
 function action(type,target,fn){const e={type,target};d.begin(e);fn();d.observe('test');d.end(e)}
