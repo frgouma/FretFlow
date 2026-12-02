@@ -6626,6 +6626,7 @@ function setApplicationMode(mode,{scrollTop=0}={}){
   if(!['launcher','viewer','builder'].includes(mode))throw new Error(`Onbekende applicatiemodus: ${mode}`);
   const enteringBuilder=mode==='builder'&&applicationMode!=='builder';
   applicationMode=mode;
+  syncEditorSession();
   FretFlowChangeDiagnostics.observe('mode');
   document.body.dataset.applicationMode=mode;
   applicationLauncher.hidden=mode!=='launcher';
@@ -6670,6 +6671,7 @@ function resetApplicationProject(){
   viewerApplication=null;
   applicationViewer.replaceChildren();
   projectData=null;
+  syncEditorSession();
   resetPresentationIdentities();pdfImportGeneration++;
   activeProjectSourceName='';
   projectDocument={sourceType:'none',fileHandle:null,fileName:''};
@@ -6699,13 +6701,47 @@ function restoreTabSnapshot(record,kind,snapshot){
   for(const key of Object.keys(value))Object.defineProperty(record,key,{value:value[key],enumerable:true,writable:true,configurable:true});
 }
 function createEditorSessionFoundation(){
-  let currentSession=null;
+  let currentSession=null,nextToken=0;
   return {
-    begin(project,record,kind){currentSession={project,record,kind};return currentSession},
+    begin(project,record,kind){currentSession={project,record,kind,token:++nextToken};return currentSession},
+    current(){return currentSession},
     end(){currentSession=null},
     isCurrent(session,project,record){return !!session&&session===currentSession&&session.project===project&&session.record===record}
   };
 }
+// A synchronous command boundary; the coordinator receives snapshots, never a cloned record.
+function createTabMutationBoundary(register,observeNoop=()=>{}){
+  let active=null;
+  return function(session,operation,action){
+    if(!session)return action();
+    if(active){
+      if(active.session!==session)throw new Error('Mutation target changed during a command');
+      return action();
+    }
+    const command={session,operation,before:captureTabSnapshot(session.record,session.kind)};
+    active=command;
+    try{return action()}
+    finally{
+      active=null;
+      // Observation must not replace a return value or an error from the command.
+      try{
+        const after=captureTabSnapshot(session.record,session.kind);
+        const changed=JSON.stringify(command.before)!==JSON.stringify(after);
+        (changed?register:observeNoop)({...command,after,changed});
+      }catch(_error){}
+    }
+  };
+}
+const editorSessions=createEditorSessionFoundation();
+function syncEditorSession(){
+  const record=applicationMode==='builder'&&projectData&&['native','pdf'].includes(activeKind)?get():null;
+  const session=editorSessions.current();
+  if(!record){if(session)editorSessions.end();return null}
+  if(session&&session.project===projectData&&session.record===record&&session.kind===activeKind)return session;
+  return editorSessions.begin(projectData,record,activeKind);
+}
+const runTabMutation=createTabMutationBoundary(change=>FretFlowChangeDiagnostics.boundary(change),change=>FretFlowChangeDiagnostics.boundary(change));
+function editorMutation(operation,action){return runTabMutation(syncEditorSession(),operation,action)}
 // Raw form values remain distinct from the normalized, validated candidate.
 function readRecordMetadataInput(){
   const r=get();if(!r||!document.getElementById('metaTitle'))return null;
@@ -6783,7 +6819,7 @@ function preserveProjectMetadataForm(){return projectMetadataFormValue()}
 function restoreProjectMetadataForm(values){if(!values||!document.getElementById('projectTitle'))return;projectTitle.value=values.title??'FretFlow';projectDescription.value=values.description??'';if(document.getElementById('projectSpotifyClientId'))projectSpotifyClientId.value=values.spotifyClientId??'';homeIntro.value=values.homepage?.intro??''}
 
 function records(){if(!projectData)return[];if(activeKind==='native')return projectData.nativeTabs;if(activeKind==='pdf')return projectData.pdfTabs;return[]}
-function activateDataset(kind){if(!projectData||!DATASETS[kind])return;pdfImportGeneration++;clearRecordSearch();activeKind=kind;current=null;draftRecord=null;chordCategoryMode=false;chordLibraryMode=kind==='chords';currentChordId='';draftChord=null;chordLibraryMessage='';render()}
+function activateDataset(kind){if(!projectData||!DATASETS[kind])return;pdfImportGeneration++;clearRecordSearch();activeKind=kind;current=null;draftRecord=null;chordCategoryMode=false;chordLibraryMode=kind==='chords';currentChordId='';draftChord=null;chordLibraryMessage='';syncEditorSession();render()}
 function renderDatasetSwitch(){const wrap=$('#datasetSwitch'),select=$('#datasetKind');wrap.hidden=!projectData;if(!projectData)return;select.innerHTML=Object.entries(DATASETS).map(([id,item])=>`<option value="${id}" ${id===activeKind?'selected':''}>${item.label}</option>`).join('')}
 function recordText(r){const groupText=(r.groups||[]).map(id=>projectData?.project?.groups?.find(g=>g.id===id)?.title||id);return [r.title,r.artist,(r.tags||[]).join(' '),groupText.join(' ')].filter(Boolean).join(' ').toLowerCase()}
 function list(){
@@ -6918,13 +6954,14 @@ const FretFlowChangeDiagnostics=(()=>{
       baseline=projection;
     }catch(_err){baseline=null;log('observation-error',context(),{source})}
   }
+  function boundary(change){if(!enabled)return;const s=change.session;log(change.changed?'boundary-change':'boundary-noop',{...context(),dataset:s.kind,recordId:s.record.id??null,sessionToken:s.token},{operation:change.operation})}
   function request(delay,source){if(!enabled)return null;observe(source);const token={...context(),request:++nextRequest};log('preview-request',token,{delay,source});return token}
   function supersede(){if(enabled&&pending)log('preview-superseded',pending);pending=null}
   function scheduled(token){pending=token}
   function fired(token){if(pending===token)pending=null;if(enabled&&token)log('preview-timer-fired',token)}
   function renderStart(source){if(!enabled)return null;observe(source);const token=context();log('preview-start',token,{generation:previewRenderGeneration,source});return token}
   function finish(type,token,generation){if(enabled&&token)log(type,token,{generation})}
-  return {enable(){if(enabled)return;enabled=true;if(start===null)start=performance.now();baseline=null;record=null;kind=null;pending=null;observe('enable')},disable(){enabled=false;baseline=null;record=null;kind=null;pending=null;shadow.dispose()},clear(){entries=[]},events(){return entries.map(e=>({...e,keys:e.keys?.slice()}))},summary(){const counts={};for(const e of entries)counts[e.type]=(counts[e.type]||0)+1;return {enabled,entries:entries.length,limit,counts}},compare(){const counts={},sessions={};for(const e of entries){counts[e.type]=(counts[e.type]||0)+1;const bucket=sessions[e.session]||(sessions[e.session]={dataset:e.dataset,recordId:e.recordId,counts:{}});bucket.recordId=e.recordId;bucket.counts[e.type]=(bucket.counts[e.type]||0)+1}const sequence=entries.filter(e=>['json-change','shadow-change','shadow-actual-confirmed','shadow-metadata-invalid','shadow-metadata-valid','shadow-transaction-open','shadow-transaction-commit','shadow-preview-needed','shadow-preview-skipped','preview-request','preview-complete','preview-stale','preview-error','session-change','shadow-session-reset'].includes(e.type)).map(e=>({...e,keys:e.keys?.slice()}));return {counts,sessions,sequence,shadow:shadow.stats(),possibleMissed:'Writes between observation points and events evicted from the bounded trace cannot be assessed.',note:'Counts describe observations and predictions, not equivalence; compare sequence, keys and sessions.'}},begin:shadow.begin,end:shadow.end,observe,request,supersede,scheduled,fired,renderStart,finish};
+  return {enable(){if(enabled)return;enabled=true;if(start===null)start=performance.now();baseline=null;record=null;kind=null;pending=null;observe('enable')},disable(){enabled=false;baseline=null;record=null;kind=null;pending=null;shadow.dispose()},clear(){entries=[]},events(){return entries.map(e=>({...e,keys:e.keys?.slice()}))},summary(){const counts={};for(const e of entries)counts[e.type]=(counts[e.type]||0)+1;return {enabled,entries:entries.length,limit,counts}},compare(){const counts={},sessions={};for(const e of entries){counts[e.type]=(counts[e.type]||0)+1;const bucket=sessions[e.session]||(sessions[e.session]={dataset:e.dataset,recordId:e.recordId,counts:{}});bucket.recordId=e.recordId;bucket.counts[e.type]=(bucket.counts[e.type]||0)+1}const sequence=entries.filter(e=>['json-change','shadow-change','shadow-actual-confirmed','shadow-metadata-invalid','shadow-metadata-valid','shadow-transaction-open','shadow-transaction-commit','shadow-preview-needed','shadow-preview-skipped','preview-request','preview-complete','preview-stale','preview-error','session-change','shadow-session-reset'].includes(e.type)).map(e=>({...e,keys:e.keys?.slice()}));return {counts,sessions,sequence,shadow:shadow.stats(),possibleMissed:'Writes between observation points and events evicted from the bounded trace cannot be assessed.',note:'Counts describe observations and predictions, not equivalence; compare sequence, keys and sessions.'}},begin:shadow.begin,end:shadow.end,boundary,observe,request,supersede,scheduled,fired,renderStart,finish};
 })();
 window.FretFlowChangeDiagnostics=FretFlowChangeDiagnostics;
 let previewTimer=null;
@@ -6952,8 +6989,8 @@ function initializeEditorOverview(record){
     if(section.type==='simpleriff')collapseRiffDescendants(section);
   }
 }
-function select(id){pdfImportGeneration++;draftRecord=null;current=id;initializeEditorOverview(get());render()}
-function goHome(){draftRecord=null;current=null;render()}
+function select(id){pdfImportGeneration++;draftRecord=null;current=id;syncEditorSession();initializeEditorOverview(get());render()}
+function goHome(){draftRecord=null;current=null;syncEditorSession();render()}
 function renderActions(){
   libraryActions.innerHTML='';
   if(!projectData)return;
@@ -7109,7 +7146,7 @@ function ampPresetsEditor(record){
   const items=presets.map((preset,index)=>`<div class="amp-preset-block"><div class="block-head"><b>${esc(String(preset.label||'').trim()||`Preset ${index+1}`)}</b><span class="spacer"></span><button type="button" class="small danger" data-amp-action onclick="removeAmpPreset(${index})">Preset verwijderen</button></div><div class="amp-preset-meta"><div class="field amp-label-field"><label>Presetnaam</label><input value="${esc(preset.label)}" placeholder="bijv. Rhythm" oninput="setAmpPresetText(${index},'label',this.value)"></div><div class="field"><label>Amp type</label><select onchange="setAmpPresetText(${index},'ampType',this.value)">${ampPresetOptions(FretFlow.AMP_TYPES,preset.ampType)}</select></div><div class="field"><label>Booster</label><select onchange="setAmpPresetText(${index},'boosterType',this.value)">${ampPresetOptions(FretFlow.AMP_BOOSTER_TYPES,preset.boosterType)}</select></div></div><div class="amp-value-grid">${FretFlow.AMP_KNOB_FIELDS.map(field=>ampPresetValueEditor(preset,index,field)).join('')}</div>${ampEffectsEditor(preset,index)}</div>`).join('');
   return `<div class="field full amp-presets-editor"><div class="amp-presets-head"><span>Amp presets</span><span class="spacer"></span><button type="button" class="small" data-amp-action onclick="addAmpPreset()">+ preset</button></div>${items||'<div class="hint" style="text-align:left">Nog geen amp-presets voor deze tab.</div>'}</div>`;
 }
-function setAmpPresetText(index,key,value){
+function setAmpPresetText(index,key,value){return editorMutation('setAmpPresetText',()=>{
   if(!['label','ampType','boosterType'].includes(key))return;
   const r=get(),preset=r?.ampPresets?.[index];if(!preset)return;
   preset[key]=key==='ampType'
@@ -7117,7 +7154,7 @@ function setAmpPresetText(index,key,value){
     : key==='boosterType'
       ? FretFlow.normalizeAmpCategory(value,FretFlow.AMP_BOOSTER_TYPES,'Off')
       : String(value??'');
-}
+})}
 function syncAmpValueControl(origin,normalized){
   const control=origin?.closest('.amp-value-control');
   for(const input of control?.querySelectorAll('input')||[])input.value=String(normalized);
@@ -7417,7 +7454,7 @@ function revealEditorSection(index){
     scroller.scrollTo({top:Math.max(0,top),behavior:'smooth'});
   }));
 }
-function addSection(type,index=null){const r=get(),s={type};if(type==='text')Object.assign(s,{title:'',text:'',width:'full'});if(type==='chordgrid')Object.assign(s,{title:'Akkoorden in dit nummer',chords:[],width:'full'});if(type==='chordsection')Object.assign(s,{title:'Akkoorden',lines:[{startBar:'single',measures:[]}],width:'full'});if(type==='simpleriff')Object.assign(s,{title:'Tab / riff',lines:[{measures:[{end:'100%',notes:[],labels:[],markers:[],below:[]}],startBar:'single',endBar:'single'}],width:'full'});if(type==='shapebox')Object.assign(s,{title:'Shapebox',width:'full',firstFret:1,lastFret:17,markers:[],guides:[]});const addedIndex=index===null?r.sections.length:index;if(index===null)r.sections.push(s);else r.sections.splice(index,0,s);render();revealEditorSection(addedIndex)}
+function addSection(type,index=null){return editorMutation('addSection',()=>{const r=get(),s={type};if(type==='text')Object.assign(s,{title:'',text:'',width:'full'});if(type==='chordgrid')Object.assign(s,{title:'Akkoorden in dit nummer',chords:[],width:'full'});if(type==='chordsection')Object.assign(s,{title:'Akkoorden',lines:[{startBar:'single',measures:[]}],width:'full'});if(type==='simpleriff')Object.assign(s,{title:'Tab / riff',lines:[{measures:[{end:'100%',notes:[],labels:[],markers:[],below:[]}],startBar:'single',endBar:'single'}],width:'full'});if(type==='shapebox')Object.assign(s,{title:'Shapebox',width:'full',firstFret:1,lastFret:17,markers:[],guides:[]});const addedIndex=index===null?r.sections.length:index;if(index===null)r.sections.push(s);else r.sections.splice(index,0,s);render();revealEditorSection(addedIndex)})}
 function moveSection(i,d){const a=get().sections,j=i+d;if(j<0||j>=a.length)return;[a[i],a[j]]=[a[j],a[i]];render()}
 function duplicateSection(i){const a=get().sections;a.splice(i+1,0,structuredClone(a[i]));render()}
 function chordOptionGroups(selectedId=""){
@@ -7975,7 +8012,7 @@ function deleteChord(){
   currentChordId='';draftChord=null;chordLibraryMessage='';render();
 }
 function defaultRecordGroups(){return [...pendingNewRecordGroups]}
-function newNative(){clearRecordSearch();draftRecord={id:'',kind:'native',title:'',artist:'',groups:defaultRecordGroups(),tuning:'Standard',tags:['native'],description:'',spotifyUrl:'',youtubeUrl:'',youtubeLabel:'',ampPresets:[],footer:'',sections:[]};pendingNewRecordGroups=[];current='__new__';render();requestAnimationFrame(()=>metaTitle?.focus())}function newPdf(){clearRecordSearch();const base='nieuwe-pdf',existing=new Set([...projectData.nativeTabs,...projectData.pdfTabs].map(r=>r.id));let id=base,n=2;while(existing.has(id))id=`${base}-${n++}`;const r={id,kind:'pdf',title:'Nieuwe PDF',artist:'',groups:defaultRecordGroups(),tags:['pdf'],description:'',spotifyUrl:'',youtubeUrl:'',youtubeLabel:'',ampPresets:[],footer:'',pageCount:1,data:'',fileName:''};pendingNewRecordGroups=[];projectData.pdfTabs.push(r);select(r.id)}
+function newNative(){clearRecordSearch();draftRecord={id:'',kind:'native',title:'',artist:'',groups:defaultRecordGroups(),tuning:'Standard',tags:['native'],description:'',spotifyUrl:'',youtubeUrl:'',youtubeLabel:'',ampPresets:[],footer:'',sections:[]};pendingNewRecordGroups=[];current='__new__';syncEditorSession();render();requestAnimationFrame(()=>metaTitle?.focus())}function newPdf(){clearRecordSearch();const base='nieuwe-pdf',existing=new Set([...projectData.nativeTabs,...projectData.pdfTabs].map(r=>r.id));let id=base,n=2;while(existing.has(id))id=`${base}-${n++}`;const r={id,kind:'pdf',title:'Nieuwe PDF',artist:'',groups:defaultRecordGroups(),tags:['pdf'],description:'',spotifyUrl:'',youtubeUrl:'',youtubeLabel:'',ampPresets:[],footer:'',pageCount:1,data:'',fileName:''};pendingNewRecordGroups=[];projectData.pdfTabs.push(r);select(r.id)}
 let pdfImportGeneration=0;
 async function readPdf(f){
   const operation=++pdfImportGeneration;
@@ -8263,7 +8300,7 @@ function normalizeCurrentProject(data){
   return FretFlow.normalizeProjectModel(prepared);
 }
 
-function deleteCurrent(){if(!get()||!confirm('Tab verwijderen?'))return;const target=records();const index=target.findIndex(r=>r.id===current);if(index>=0)target.splice(index,1);current=null;render()}
+function deleteCurrent(){if(!get()||!confirm('Tab verwijderen?'))return;const target=records();const index=target.findIndex(r=>r.id===current);if(index>=0)target.splice(index,1);current=null;syncEditorSession();render()}
 function appSource(id){const node=document.getElementById(id);if(!node)throw new Error(`Interne Builder-bron ontbreekt: ${id}`);return node.textContent}
 function validateSpotifyProjectConfiguration(data=projectData){
   const linked=[...(data?.nativeTabs||[]),...(data?.pdfTabs||[])].filter(record=>String(record.spotifyUrl||'').trim());
@@ -8369,6 +8406,7 @@ function setProject(data,kind='project',documentState={}){
   const loadedProject=loadProject(data);
   resetPresentationIdentities();pdfImportGeneration++;
   projectData=loadedProject;
+  editorSessions.end();
   projectDocument={sourceType:documentState.sourceType||'new',fileHandle:documentState.fileHandle||null,fileName:documentState.fileName||''};
   activeProjectSourceName=projectDocument.fileName;
   activateDataset(kind);rememberProjectBaseline();updateLauncherProjectStatus();
