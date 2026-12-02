@@ -1,0 +1,26 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const html=fs.readFileSync('FretFlow.html','utf8');
+const facility=html.slice(html.indexOf('// Opt-in, ephemeral observations'),html.indexOf('let previewTimer=null;'));
+const scheduler=html.slice(html.indexOf('function renderPreviewOnly()'),html.indexOf('function update(k,v)'));
+const renderer=html.slice(html.indexOf('async function renderRecordPreview(r)'),html.indexOf('function projectGroups()'));
+let timers=new Map(),seq=0,comparisons=0,resolvePdf;
+const ctx={window:{},performance:{now:()=>++seq},applicationMode:'builder',activeKind:'native',current:'a',chordCategoryMode:false,chordLibraryMode:false,previewRenderGeneration:0,projectData:{chords:{}},record:{id:'a',sections:[]},get(){return ctx.record},setTimeout(fn,delay){const id=++seq;timers.set(id,{fn,delay});return id},clearTimeout(id){timers.delete(id)},editorWorkspaceScroller:()=>null,replaceEditorPreview(){ctx.installs++;ctx.previewRenderGeneration++},installs:0,document:{createElement:()=>({})},FretFlow:{renderNativeRecord:()=>({}),renderPdfRecordPreview:()=>new Promise(resolve=>{resolvePdf=resolve})}};
+vm.createContext(ctx);vm.runInContext(facility+'\nlet previewTimer=null;\n'+scheduler+'\n'+renderer,ctx);
+const d=ctx.window.FretFlowChangeDiagnostics, events=()=>d.events(), count=type=>events().filter(e=>e.type===type).length;
+(async()=>{
+  assert.equal(d.summary().enabled,false);
+  Object.defineProperty(ctx.record,'probe',{enumerable:true,get(){comparisons++;return 1}});
+  ctx.schedulePreview();assert.equal(comparisons,0);assert.equal(events().length,0);
+  const before=JSON.stringify(ctx.record);d.enable();assert.equal(JSON.stringify(ctx.record),before);
+  ctx.record.sections.push({type:'text'});ctx.schedulePreview();assert.equal(count('json-change'),1);assert.deepEqual([...events().find(e=>e.type==='json-change').keys],['sections']);
+  ctx.schedulePreview(0);assert.equal(count('json-change'),1);assert.equal(count('preview-superseded'),1);assert.equal(count('preview-timer-fired'),0);
+  [...timers.values()][0].fn();await Promise.resolve();assert.equal(count('preview-timer-fired'),1);assert.equal(count('preview-complete'),1);
+  ctx.record={id:'b',sections:[]};d.observe('test');assert.equal(count('json-change'),1);ctx.record.sections.push({});d.observe('test');assert.equal(events().filter(e=>e.type==='json-change').at(-1).recordId,'b');
+  ctx.activeKind='pdf';ctx.record={id:'pdf',title:'private',get data(){throw Error('payload accessed')},get fileName(){throw Error('filename accessed')},get pageCount(){throw Error('page count accessed')}};d.observe('test');ctx.record.title='secret';d.observe('test');assert.equal(events().filter(e=>e.type==='json-change').at(-1).recordId,'pdf');
+  const render=ctx.renderRecordPreview(ctx.record);ctx.record={id:'other'};ctx.previewRenderGeneration++;resolvePdf({});await render;assert.equal(count('preview-stale'),1);assert.equal(count('preview-complete'),1);
+  assert(!JSON.stringify(events()).includes('secret'));assert(!JSON.stringify(ctx.projectData).includes('preview-'));
+  d.disable();const n=events().length;ctx.record={id:'c',get fail(){throw Error('disabled comparison')}};ctx.schedulePreview();assert.equal(events().length,n);
+  ctx.record={id:'c'};ctx.activeKind='native';d.enable();for(let i=0;i<600;i++)d.request(320,'test');assert.equal(events().length,500);
+  assert.equal(d.summary().limit,500);assert(html.includes('RIFF_HISTORY_LIMIT=100'));
+  console.log('Change flow diagnostics: production observation, scheduling and stale-render checks passed');
+})().catch(err=>{console.error(err);process.exitCode=1});
