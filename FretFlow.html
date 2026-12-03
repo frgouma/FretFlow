@@ -6819,7 +6819,7 @@ const FretFlowChangeCoordinator={completion:null,lifecycle:null};
 var productionTabHistory=null;
 if(typeof window!=='undefined')window.FretFlowChangeCoordinator=FretFlowChangeCoordinator;
 function reportChangeFailure(stage,error){console.error('FretFlow change processing failed ('+stage+'):',error)}
-function deliverLifecycle(type,session){try{FretFlowChangeCoordinator.lifecycle?.({type,project:session.project,session,record:session.record})}catch(error){reportChangeFailure('lifecycle',error)}
+function deliverLifecycle(type,session){if(!session)return;try{FretFlowChangeCoordinator.lifecycle?.({type,project:session.project,session,record:session.record})}catch(error){reportChangeFailure('lifecycle',error)}
   try{if(typeof FretFlowChangeDiagnostics!=='undefined')FretFlowChangeDiagnostics.lifecycle?.(type,session)}catch(error){reportChangeFailure('diagnostic lifecycle',error)}
 }
 function createEditorSessionFoundation(){
@@ -6840,7 +6840,7 @@ function createTabMutationBoundary(register,observeNoop=()=>{},onStart=()=>{}){
     let before=null;
     try{before=captureTabSnapshot(session.record,session.kind)}catch(error){reportChangeFailure('before snapshot',error)}
     const command={project:session.project,session,scope:'tab',operation,classification,before,context:null,invalidation,outcome:'completed'};
-    if(productionTabHistory&&session.kind==='native')command.context={beforeIdentity:{tree:presentationIdentityTree(session.record),presentation:captureNativePresentation(session.record)}};
+    if(productionTabHistory&&session.kind==='native')try{command.context={beforeIdentity:{tree:presentationIdentityTree(session.record),presentation:captureNativePresentation(session.record)}}}catch(error){reportChangeFailure('before presentation capture',error)}
     try{onStart(command)}catch(error){reportChangeFailure('boundary start',error)}
     active=command;
     try{return action()}
@@ -6849,7 +6849,7 @@ function createTabMutationBoundary(register,observeNoop=()=>{},onStart=()=>{}){
       active=null;
       let after=null,changed=null;
       try{after=captureTabSnapshot(session.record,session.kind);if(before!==null)changed=JSON.stringify(before)!==JSON.stringify(after)}catch(error){reportChangeFailure('after snapshot',error)}
-      if(command.context)command.context.afterIdentity={tree:presentationIdentityTree(session.record),presentation:captureNativePresentation(session.record)};
+      if(command.context)try{command.context.afterIdentity={tree:presentationIdentityTree(session.record),presentation:captureNativePresentation(session.record)}}catch(error){reportChangeFailure('after presentation capture',error)}
       try{(changed===false?observeNoop:register)({...command,after,changed})}catch(error){reportChangeFailure('completion',error)}
     }
   }
@@ -7112,8 +7112,9 @@ function previewDocumentSnapshot(snapshot,kind){
 }
 function createCentralPreviewScheduler({current,isCurrent,render,diagnostic,draftContext,draftRender,setTimer=setTimeout,clearTimer=clearTimeout,now=Date.now}){
   let pending=null;
+  const observe=(...args)=>{try{diagnostic(...args)}catch(error){reportChangeFailure('preview diagnostic',error)}};
   function cancel(type='central-preview-cancelled'){
-    if(!pending)return;clearTimer(pending.timer);if(pending.session)diagnostic(type,pending.session,pending.operation);pending=null;
+    if(!pending)return;clearTimer(pending.timer);if(pending.session)observe(type,pending.session,pending.operation);pending=null;
   }
   function consume(change){
     const session=current();
@@ -7121,15 +7122,15 @@ function createCentralPreviewScheduler({current,isCurrent,render,diagnostic,draf
     const same=change.scope==='tab'&&change.session===session;
     const invalidated=(same&&change.invalidation?.content)||change.invalidation?.renderingRecords?.includes(session.record);
     const relevant=invalidated||(same&&change.changed!==false&&change.before&&change.after&&previewDocumentSnapshot(change.before,session.kind)!==previewDocumentSnapshot(change.after,session.kind));
-    if(!relevant){diagnostic('central-preview-skipped',session,change.operation);return}
-    diagnostic('central-preview-request',session,change.operation);
+    if(!relevant){observe('central-preview-skipped',session,change.operation);return}
+    observe('central-preview-request',session,change.operation);
     const started=pending?.session===session?pending.started:now();
     if(pending)cancel('central-preview-coalesced');
     const work={session,operation:change.operation,started,timer:null};pending=work;
     work.timer=setTimer(()=>{
       if(pending!==work)return;pending=null;
-      if(!isCurrent(session)){diagnostic('central-preview-stale',session,work.operation);return}
-      diagnostic('central-preview-executed',session,work.operation);render(session);
+      if(!isCurrent(session)){observe('central-preview-stale',session,work.operation);return}
+      observe('central-preview-executed',session,work.operation);render(session);
     },Math.max(0,Math.min(320,started+640-now())));
   }
   function draft(delay){
@@ -7456,13 +7457,17 @@ function pdfEditor(r){return common(r,{includeFooter:true})+`<div class="field">
 let presentationIdentityMap=new WeakMap();
 function resetPresentationIdentities(){presentationIdentityMap=new WeakMap()}
 function presentationIdentity(object){let token=presentationIdentityMap.get(object);if(!token){token={};presentationIdentityMap.set(object,token)}return token}
+function presentationObjects(value){return Array.isArray(value)?value:[]}
+function presentationLines(section){return section&&(section.type==='simpleriff'||section.type==='chordsection')?presentationObjects(section.lines):[]}
+function presentationMeasures(line){return presentationObjects(line?.measures)}
+function presentationNotes(section,measure){return section.type==='simpleriff'?presentationObjects(measure?.notes):[]}
 function presentationIdentityTree(record){
   const capture=(object,children)=>({token:presentationIdentity(object),children:children(object)});
-  return (record.sections||[]).map(section=>capture(section,s=>(s.lines||[]).map(line=>capture(line,l=>(l.measures||[]).map(measure=>capture(measure,m=>(m.notes||[]).map(note=>capture(note,()=>[]))))))));
+  return presentationObjects(record.sections).map(section=>capture(section,s=>presentationLines(s).map(line=>capture(line,l=>presentationMeasures(l).map(measure=>capture(measure,m=>presentationNotes(s,m).map(note=>capture(note,()=>[]))))))));
 }
 function attachPresentationIdentityTree(record,tree){
   const attach=(objects,nodes,children)=>objects.forEach((object,i)=>{const node=nodes?.[i];if(!node)return;presentationIdentityMap.set(object,node.token);children(object,node.children)});
-  attach(record.sections||[],tree,(section,lines)=>attach(section.lines||[],lines,(line,measures)=>attach(line.measures||[],measures,(measure,notes)=>attach(measure.notes||[],notes,()=>{}))));
+  attach(presentationObjects(record.sections),tree,(section,lines)=>attach(presentationLines(section),lines,(line,measures)=>attach(presentationMeasures(line),measures,(measure,notes)=>attach(presentationNotes(section,measure),notes,()=>{}))));
 }
 const editorCollapseState={metadata:new WeakMap(),component:new WeakMap(),line:new WeakMap(),measure:new WeakMap()};
 const editorOverviewInitialized=new WeakSet();
@@ -7765,14 +7770,14 @@ function captureNativePresentation(record){
     const token=presentationIdentity(object),values=maps.map(map=>map.has(object)?{value:map.get(object)}:null);
     bindings.set(token,values);return token;
   };
-  for(const section of record.sections||[]){
+  for(const section of presentationObjects(record.sections)){
     capture(section,[editorCollapseState.component]);
-    for(const line of section.lines||[]){
+    for(const line of presentationLines(section)){
       capture(line,[editorCollapseState.line]);
-      for(const measure of line.measures||[]){
+      for(const measure of presentationMeasures(line)){
         const token=capture(measure,[editorCollapseState.measure,chordEditorState,riffMeasureFeedback]);
         if(riffSelection.record===record&&riffSelection.measure===measure){selectedMeasure=token;selectedNotes=new Set()}
-        for(const note of measure.notes||[]){const noteToken=presentationIdentity(note);if(selectedMeasure===token&&riffSelection.notes.has(note))selectedNotes.add(noteToken)}
+        for(const note of presentationNotes(section,measure)){const noteToken=presentationIdentity(note);if(selectedMeasure===token&&riffSelection.notes.has(note))selectedNotes.add(noteToken)}
       }
     }
   }
@@ -7787,13 +7792,13 @@ function rebindNativePresentation(record,tree,state){
     if(values)maps.forEach((map,index)=>{if(values[index])map.set(object,values[index].value)});
     return token;
   };
-  for(const section of record.sections||[]){
+  for(const section of presentationObjects(record.sections)){
     bind(section,[editorCollapseState.component]);
-    for(const line of section.lines||[]){
+    for(const line of presentationLines(section)){
       bind(line,[editorCollapseState.line]);
-      for(const measure of line.measures||[]){
+      for(const measure of presentationMeasures(line)){
         const token=bind(measure,[editorCollapseState.measure,chordEditorState,riffMeasureFeedback]);
-        if(state.selectedMeasure===token){selectedMeasure=measure;for(const note of measure.notes||[])if(state.selectedNotes.has(presentationIdentity(note)))selectedNotes.add(note)}
+        if(state.selectedMeasure===token){selectedMeasure=measure;for(const note of presentationNotes(section,measure))if(state.selectedNotes.has(presentationIdentity(note)))selectedNotes.add(note)}
       }
     }
   }
@@ -8728,8 +8733,8 @@ function productionHistoryLifecycle(event){
   if(event.type==='baseline'&&event.session===productionHistorySession){productionHistoryInteractions?.close();productionTabHistory?.reset();updateRiffHistoryControls()}
 }
 function productionHistoryCompletion(change){productionHistoryInteractions?.consume(change)}
-FretFlowChangeCoordinator.lifecycle=event=>{centralPreviewScheduler.lifecycle(event);if(event.type==='end')previewRenderGeneration++;productionHistoryLifecycle(event)};
-FretFlowChangeCoordinator.completion=change=>{productionHistoryCompletion(change);centralPreviewScheduler.consume(change)};
+FretFlowChangeCoordinator.lifecycle=event=>{try{centralPreviewScheduler.lifecycle(event)}catch(error){reportChangeFailure('preview lifecycle',error)}if(event.type==='end')previewRenderGeneration++;try{productionHistoryLifecycle(event)}catch(error){reportChangeFailure('history lifecycle',error)}};
+FretFlowChangeCoordinator.completion=change=>{try{productionHistoryCompletion(change)}catch(error){reportChangeFailure('history completion',error)}try{centralPreviewScheduler.consume(change)}catch(error){reportChangeFailure('preview completion',error)}};
 window.FretFlowHistoryDiagnostics=Object.freeze({stats(){const state=productionTabHistory?.stats();return {session:productionHistorySession?.token??null,undo:state?.undo??0,redo:state?.redo??0,transaction:state?.transaction??false}}});
 function capturePendingRecordFields(){
   const raw=readRecordMetadataInput(),form=recordMetadataFormValue(),stored=storedRecordMetadataValue();if(!raw||!form||!stored)return null;

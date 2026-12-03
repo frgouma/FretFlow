@@ -18,14 +18,18 @@ def test_automatic_metadata(browser):
         page.evaluate("createNewProject();activateDataset('native');newNative(); window.draftRef=get(); metaTitle.value='Draft';metaTitle.dispatchEvent(new Event('input',{bubbles:true}));finishRecordIdentityEdit()")
         assert page.evaluate("get().title==='Draft' && projectData.nativeTabs.includes(get())")
         page.evaluate("commitCurrentRecordMetadata();deliverLifecycle('baseline',syncEditorSession());window.recordRef=get();window.sessionRef=FretFlowHistoryDiagnostics.stats().session;setAllEditorCollapse(true)")
-        page.evaluate("window.previewRequests=0;window.originalSchedule=schedulePreview;schedulePreview=(...args)=>{previewRequests++;originalSchedule(...args)}")
+        page.wait_for_timeout(700)
+        page.evaluate("FretFlowChangeDiagnostics.enable();FretFlowChangeDiagnostics.clear();window.previewRenders=0;window.originalRenderRecordPreview=renderRecordPreview;renderRecordPreview=(...args)=>{previewRenders++;return originalRenderRecordPreview(...args)}")
         title = page.locator('#metaTitle')
         title.fill('First')
         page.wait_for_timeout(450)
         title.fill('Final')
         title.blur()
+        page.wait_for_timeout(700)
         assert page.evaluate("get()===recordRef && get().title==='Final' && get().id==='final' && sessionRef===FretFlowHistoryDiagnostics.stats().session")
-        assert page.evaluate('previewRequests') == 1
+        assert page.evaluate("FretFlowChangeDiagnostics.events().filter(e=>e.type==='central-preview-request').length") == 1
+        assert page.evaluate('previewRenders') == 1
+        assert page.locator('#preview').inner_text().find('Final') >= 0
         assert page.evaluate('FretFlowHistoryDiagnostics.stats().undo') == 1
         page.locator('#metaSpotifyUrl').fill('https://open.spotify.com/track/test')
         assert page.evaluate("get().spotifyUrl==='' && metaSpotifyUrl.value.includes('track')")
@@ -44,9 +48,11 @@ def test_automatic_metadata(browser):
         assert page.evaluate('hasProjectChanges()')
         page.evaluate("window.saves=[];saveProjectDocument=async()=>saves.push('save');saveProjectAs=async()=>saves.push('as');buildApp.click();saveAsApp.click()")
         assert page.evaluate("saves.join(',')==='save,as' && FretFlowHistoryDiagnostics.stats().undo===countBefore")
-        before_preview = page.evaluate('previewRequests')
+        page.wait_for_timeout(700)
+        before_preview = page.evaluate('previewRenders')
         page.locator('#metaYoutubeLabel').fill('Lesson')
-        assert page.evaluate('previewRequests') == before_preview
+        page.wait_for_timeout(700)
+        assert page.evaluate('previewRenders') == before_preview
         page.evaluate("projectData.nativeTabs.push({id:'taken',title:'Taken'});metaTitle.value='Taken';metaTitle.dispatchEvent(new Event('input',{bubbles:true}))")
         assert page.evaluate("get().title==='Final' && metaTitle.value==='Taken' && !commitCurrentEditorMetadata() && metaTitle.value==='Final'")
         page.locator('#metaTitle').fill('Available')
