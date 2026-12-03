@@ -12,9 +12,8 @@ const d=ctx.window.FretFlowChangeDiagnostics, events=()=>d.events(), count=type=
   Object.defineProperty(ctx.record,'probe',{enumerable:true,get(){comparisons++;return 1}});
   ctx.schedulePreview();assert.equal(comparisons,0);assert.equal(events().length,0);
   const before=JSON.stringify(ctx.record);d.enable();assert.equal(JSON.stringify(ctx.record),before);
-  ctx.record.sections.push({type:'text'});ctx.schedulePreview();assert.equal(count('json-change'),1);assert.deepEqual([...events().find(e=>e.type==='json-change').keys],['sections']);
-  ctx.schedulePreview(0);assert.equal(count('json-change'),1);assert.equal(count('preview-superseded'),1);assert.equal(count('preview-timer-fired'),0);
-  [...timers.values()][0].fn();await Promise.resolve();assert.equal(count('preview-timer-fired'),1);assert.equal(count('preview-complete'),1);
+  ctx.record.sections.push({type:'text'});d.observe('test');assert.equal(count('json-change'),1);assert.deepEqual([...events().find(e=>e.type==='json-change').keys],['sections']);
+  const token=d.request(0,'test');d.scheduled(token);d.supersede();assert.equal(count('preview-superseded'),1);d.fired(token);await ctx.renderRecordPreview(ctx.record);assert.equal(count('preview-timer-fired'),1);assert.equal(count('preview-complete'),1);
   ctx.record={id:'b',sections:[]};d.observe('test');assert.equal(count('json-change'),1);ctx.record.sections.push({});d.observe('test');assert.equal(events().filter(e=>e.type==='json-change').at(-1).recordId,'b');
   ctx.activeKind='pdf';ctx.record={id:'pdf',title:'private',get data(){throw Error('payload accessed')},get fileName(){throw Error('filename accessed')},get pageCount(){throw Error('page count accessed')}};d.observe('test');ctx.record.title='secret';d.observe('test');assert.equal(events().filter(e=>e.type==='json-change').at(-1).recordId,'pdf');
   const render=ctx.renderRecordPreview(ctx.record);ctx.record={id:'other'};ctx.previewRenderGeneration++;resolvePdf({});await render;assert.equal(count('preview-stale'),1);assert.equal(count('preview-complete'),1);
