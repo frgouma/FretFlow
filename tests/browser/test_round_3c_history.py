@@ -34,8 +34,8 @@ def test_production_history(browser):
         page.evaluate("metaArtist.value='uncommitted'; metaTitle.value=''")
         assert page.evaluate("replayTabHistory('undo')")
         assert page.evaluate('get().title') == 'Song'
-        assert page.evaluate('metaArtist.value') == 'uncommitted'
-        assert page.evaluate('metaTitle.value') == ''
+        assert page.evaluate('metaArtist.value') == ''
+        assert page.evaluate('metaTitle.value') == 'Song'
         assert not errors, errors
     finally:
         context.close()

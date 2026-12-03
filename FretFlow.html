@@ -6893,10 +6893,11 @@ function normalizeRecordMetadataInput(input,project,kind){
     spotifyUrl:input.spotifyUrl.trim(),youtubeUrl:input.youtubeUrl.trim(),
     tuning:input.tuning===undefined?undefined:(input.tuning.trim()||'Standard')};
 }
-function validateRecordMetadata(values,record,project,{creating=false}={}){
-  if(values.spotifyUrl&&!String(project?.project?.spotifyClientId||'').trim())return {error:'spotify-configuration'};
+function validateRecordMetadata(values,record,project,{creating=false,checkIdentity=true,checkSpotify=true,allowUntitled=false}={}){
+  if(checkSpotify&&values.spotifyUrl&&!String(project?.project?.spotifyClientId||'').trim())return {error:'spotify-configuration'};
   const candidate={...values,title:values.title.trim()};
-  if(!candidate.title)return {error:'title'};
+  if(!candidate.title&&!allowUntitled)return {error:'title'};
+  if(!checkIdentity)return {candidate:{...candidate,id:record.id}};
   const base=FretFlow.slug(`${candidate.title}-${candidate.artist||''}`)||'nieuwe-tab';
   const all=[...project.nativeTabs,...project.pdfTabs];let id=base;
   if(creating){let n=2;while(all.some(x=>x.id===id))id=`${base}-${n++}`}
@@ -6937,14 +6938,16 @@ function hasUnsavedMetadata(){
   if(['native','pdf'].includes(activeKind)){const a=recordMetadataFormValue(),b=storedRecordMetadataValue();return !!a&&JSON.stringify(a)!==JSON.stringify(b)}
   return false;
 }
-function confirmDiscardUnsavedMetadata(){return !hasUnsavedMetadata()||confirm('Er zijn niet-opgeslagen wijzigingen in de metadata. Doorgaan zonder deze op te slaan?')}
+function confirmDiscardUnsavedMetadata(){if(consumeIdentityPointerRejection())return false;if(current!=='__new__'&&!finishRecordIdentityEdit())return false;return !hasUnsavedMetadata()||confirm('Er zijn niet-opgeslagen wijzigingen in de metadata. Doorgaan zonder deze op te slaan?')}
 function confirmReplaceCurrentProject(action){
   if(!projectData)return true;
+  if(consumeIdentityPointerRejection())return false;
+  if(current!=='__new__'&&!finishRecordIdentityEdit())return false;
   if(!hasUnsavedMetadata()&&!hasProjectChanges())return true;
   return confirm(`Er zijn niet-opgeslagen wijzigingen in de huidige gitaarmap. ${action} Deze wijzigingen gaan verloren.`);
 }
-function preserveRecordMetadataForm(){return recordMetadataFormValue()}
-function restoreRecordMetadataForm(values){if(!values||!document.getElementById('metaTitle'))return;metaTitle.value=values.title??'';metaArtist.value=values.artist??'';for(const input of document.querySelectorAll('input[name="metaGroups"]'))input.checked=(values.groups||[]).includes(input.value);metaTags.value=(values.tags||[]).join(', ');metaDescription.value=values.description??'';if(document.getElementById('metaSpotifyUrl'))metaSpotifyUrl.value=values.spotifyUrl??'';if(document.getElementById('metaYoutubeUrl'))metaYoutubeUrl.value=values.youtubeUrl??'';if(document.getElementById('metaYoutubeLabel'))metaYoutubeLabel.value=values.youtubeLabel??'';if(document.getElementById('metaFooter'))metaFooter.value=values.footer??'';if(document.getElementById('metaTuning'))metaTuning.value=values.tuning??'Standard'}
+function preserveRecordMetadataForm(){return readRecordMetadataInput()}
+function restoreRecordMetadataForm(values){if(!values||!document.getElementById('metaTitle'))return;metaTitle.value=values.title??'';metaArtist.value=values.artist??'';for(const input of document.querySelectorAll('input[name="metaGroups"]'))input.checked=(values.groups||[]).includes(input.value);metaTags.value=Array.isArray(values.tags)?values.tags.join(', '):(values.tags||'');metaDescription.value=values.description??'';if(document.getElementById('metaSpotifyUrl'))metaSpotifyUrl.value=values.spotifyUrl??'';if(document.getElementById('metaYoutubeUrl'))metaYoutubeUrl.value=values.youtubeUrl??'';if(document.getElementById('metaYoutubeLabel'))metaYoutubeLabel.value=values.youtubeLabel??'';if(document.getElementById('metaFooter'))metaFooter.value=values.footer??'';if(document.getElementById('metaTuning'))metaTuning.value=values.tuning??'Standard'}
 function preserveProjectMetadataForm(){return projectMetadataFormValue()}
 function restoreProjectMetadataForm(values){if(!values||!document.getElementById('projectTitle'))return;projectTitle.value=values.title??'FretFlow';projectDescription.value=values.description??'';if(document.getElementById('projectSpotifyClientId'))projectSpotifyClientId.value=values.spotifyClientId??'';homeIntro.value=values.homepage?.intro??''}
 
@@ -7001,6 +7004,7 @@ function renderSearchResults(){
   box.querySelectorAll('[data-search-result]').forEach(button=>button.onclick=()=>selectSearchResult(button.dataset.searchResult));
 }
 function selectSearchResult(id){
+  if(consumeIdentityPointerRejection()||(current!=='__new__'&&!finishRecordIdentityEdit())){recordSearch.value='';hideSearchResults();return}
   recordSearch.value='';hideSearchResults();
   if(activeKind==='chords'){selectChord(id);return}
   select(id);
@@ -7198,7 +7202,12 @@ function observeRiffControls(){
     editor.querySelectorAll('.riff-group-editor').forEach(panel=>riffControlsResizeObserver.observe(panel));
   }
 }
-function render(){
+let renderedMetadataRecord=null;
+function render({preserveMetadata=true}={}){
+  const nextRecord=projectData&&['native','pdf'].includes(activeKind)?get():null;
+  const pending=preserveMetadata&&nextRecord&&nextRecord===renderedMetadataRecord?capturePendingRecordFields():null;
+  const hadIdentityError=!!pending&&!document.getElementById('metaIdentityFeedback')?.hidden;
+  renderedMetadataRecord=nextRecord;
   FretFlowChangeDiagnostics.observe('render');
   riffControlsResizeObserver?.disconnect();
   list();renderActions();renderDatasetSwitch();
@@ -7218,6 +7227,8 @@ function render(){
   const r=get();
   if(!r){editor.innerHTML='<div class="empty">Kies een tab of maak een nieuwe tab.</div>';preview.innerHTML='';return}
   editor.innerHTML=activeKind==='pdf'?pdfEditor(r):nativeEditor(r);
+  restorePendingRecordFields(pending);
+  if(hadIdentityError)refreshRecordIdentityError();
   observeRiffControls();
   requestAnimationFrame(()=>{const path=findRiffMeasurePath(riffSelection.measure);if(path)refreshRiffSelectionUi(path.si,path.li,path.mi);updateRiffHistoryControls()});
   if(current==='__new__'){preview.innerHTML='<div class="empty">De preview verschijnt nadat de tab is aangemaakt.</div>';return}
@@ -7383,9 +7394,9 @@ function removeAmpPreset(index){return editorMutation('removeAmpPreset',()=>{
   r.ampPresets.splice(index,1);
   render();restoreRecordMetadataForm(pendingMetadata);
 })}
-function common(r,{creating=false,includeTuning=false,includeFooter=true}={}){const collapsed=!creating&&editorCollapsed('metadata',r);const body=`<div class="grid"><div class="field"><label>Titel</label><input id="metaTitle" value="${esc(r.title||'')}"></div><div class="field"><label>Artiest</label><input id="metaArtist" value="${esc(r.artist||'')}"></div>${includeTuning?`<div class="field"><label>Tuning</label><input id="metaTuning" value="${esc(r.tuning||'Standard')}"></div>`:''}<div class="field"><label>Tags</label><input id="metaTags" value="${esc((r.tags||[]).join(', '))}"></div><div class="field full"><label>Groepen <span class="label-hint">(optioneel; meerdere mogelijk; iedere groep verschijnt op de homepage)</span></label>${groupAssignmentEditor(r.groups||[])}</div><div class="field full"><label>Beschrijving <span class="label-hint">(wordt gebruikt op de tegel en als korte intro onder de titel)</span></label><textarea id="metaDescription">${esc(r.description||'')}</textarea></div><div class="field full"><label>Spotify-link <span class="label-hint">(optioneel; specifieke track voor oefenbediening)</span></label><input id="metaSpotifyUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://open.spotify.com/track/…" value="${esc(r.spotifyUrl||'')}"><div class="hint" style="text-align:left">Koppel één specifieke Spotify-track aan dit muziekblad. Oefeninstellingen worden niet opgeslagen.</div></div><div class="field"><label for="metaYoutubeUrl">YouTube URL</label><input id="metaYoutubeUrl" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=…" value="${esc(r.youtubeUrl||'')}"></div><div class="field"><label for="metaYoutubeLabel">YouTube label (optional)</label><input id="metaYoutubeLabel" value="${esc(r.youtubeLabel||'')}"></div>${ampPresetsEditor(r)}${includeFooter?`<div class="field full"><label>Footer op muziekblad <span class="label-hint">(verschijnt op iedere pagina)</span></label><div class="text-format-toolbar" role="toolbar" aria-label="Footeropmaak"><button type="button" class="format-bold" title="Vet" onclick="formatFooterSelection('bold')">B</button><button type="button" class="format-italic" title="Cursief" onclick="formatFooterSelection('italic')">I</button><button type="button" class="marker-tool" title="Zwarte marker" onclick="formatFooterSelection('black')"><span class="inline-shape-marker black">A</span></button><button type="button" class="marker-tool" title="Omlijnde marker" onclick="formatFooterSelection('outline')"><span class="inline-shape-marker outline">C</span></button><button type="button" class="marker-tool" title="Lichte/contextmarker" onclick="formatFooterSelection('ghost')"><span class="inline-shape-marker ghost">8</span></button></div><textarea id="metaFooter">${esc(r.footer||'')}</textarea><div class="hint" style="text-align:left">Selecteer tekst en gebruik B, I of een markerknop. Dezelfde veilige inline opmaak als in een Tekst-component wordt gebruikt.</div></div>`:''}</div>${creating?'<div class="toolbar"><button id="createTab" onclick="commitCurrentRecordMetadata(true)">Tab aanmaken</button></div><div class="hint">Vul eerst de metadata in en maak de tab aan. Daarna kun je inhoud toevoegen.</div>':'<div class="hint" style="text-align:left">Metadata wordt samen met de rest van de tab opgeslagen via Opslaan of Opslaan als…</div>'}`;return `<div class="block editor-collapse-node metadata-collapse ${collapsed?'is-collapsed':''}" data-collapse-level="metadata"><div class="block-head">${collapseToggleHtml('metadata',-1,-1,-1,r)}<span class="editor-heading"><b>Metadata</b></span><span class="spacer"></span></div><div class="collapse-body" ${collapsed?'hidden':''}>${body}</div></div>`;}
+function common(r,{creating=false,includeTuning=false,includeFooter=true}={}){const collapsed=!creating&&editorCollapsed('metadata',r);const body=`<div class="grid"><div class="field"><label>Titel</label><input id="metaTitle" aria-describedby="metaIdentityError" value="${esc(r.title||'')}"></div><div class="field"><label>Artiest</label><input id="metaArtist" aria-describedby="metaIdentityError" value="${esc(r.artist||'')}"></div><div class="field full" id="metaIdentityFeedback" hidden><span id="metaIdentityError" role="alert"></span></div>${includeTuning?`<div class="field"><label>Tuning</label><input id="metaTuning" value="${esc(r.tuning||'Standard')}"></div>`:''}<div class="field"><label>Tags</label><input id="metaTags" value="${esc((r.tags||[]).join(', '))}"></div><div class="field full"><label>Groepen <span class="label-hint">(optioneel; meerdere mogelijk; iedere groep verschijnt op de homepage)</span></label>${groupAssignmentEditor(r.groups||[])}</div><div class="field full"><label>Beschrijving <span class="label-hint">(wordt gebruikt op de tegel en als korte intro onder de titel)</span></label><textarea id="metaDescription">${esc(r.description||'')}</textarea></div><div class="field full"><label>Spotify-link <span class="label-hint">(optioneel; specifieke track voor oefenbediening)</span></label><input id="metaSpotifyUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://open.spotify.com/track/…" value="${esc(r.spotifyUrl||'')}"><div class="hint" style="text-align:left">Koppel één specifieke Spotify-track aan dit muziekblad. Oefeninstellingen worden niet opgeslagen.</div></div><div class="field"><label for="metaYoutubeUrl">YouTube URL</label><input id="metaYoutubeUrl" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=…" value="${esc(r.youtubeUrl||'')}"></div><div class="field"><label for="metaYoutubeLabel">YouTube label (optional)</label><input id="metaYoutubeLabel" value="${esc(r.youtubeLabel||'')}"></div>${ampPresetsEditor(r)}${includeFooter?`<div class="field full"><label>Footer op muziekblad <span class="label-hint">(verschijnt op iedere pagina)</span></label><div class="text-format-toolbar" role="toolbar" aria-label="Footeropmaak"><button type="button" class="format-bold" title="Vet" onclick="formatFooterSelection('bold')">B</button><button type="button" class="format-italic" title="Cursief" onclick="formatFooterSelection('italic')">I</button><button type="button" class="marker-tool" title="Zwarte marker" onclick="formatFooterSelection('black')"><span class="inline-shape-marker black">A</span></button><button type="button" class="marker-tool" title="Omlijnde marker" onclick="formatFooterSelection('outline')"><span class="inline-shape-marker outline">C</span></button><button type="button" class="marker-tool" title="Lichte/contextmarker" onclick="formatFooterSelection('ghost')"><span class="inline-shape-marker ghost">8</span></button></div><textarea id="metaFooter">${esc(r.footer||'')}</textarea><div class="hint" style="text-align:left">Selecteer tekst en gebruik B, I of een markerknop. Dezelfde veilige inline opmaak als in een Tekst-component wordt gebruikt.</div></div>`:''}</div>${creating?'<div class="toolbar"><button id="createTab" onclick="commitCurrentRecordMetadata(true)">Tab aanmaken</button></div><div class="hint">Vul eerst de metadata in en maak de tab aan. Daarna kun je inhoud toevoegen.</div>':'<div class="hint" style="text-align:left">Metadata wordt samen met de rest van de tab opgeslagen via Opslaan of Opslaan als…</div>'}`;return `<div class="block editor-collapse-node metadata-collapse ${collapsed?'is-collapsed':''}" data-collapse-level="metadata"><div class="block-head">${collapseToggleHtml('metadata',-1,-1,-1,r)}<span class="editor-heading"><b>Metadata</b></span><span class="spacer"></span></div><div class="collapse-body" ${collapsed?'hidden':''}>${body}</div></div>`;}
 // Capture is deliberately read-only: callers that rerender must restore the buffer.
-function captureMetadataForm(){return recordMetadataFormValue()}
+function captureMetadataForm(){return readRecordMetadataInput()}
 function commitCurrentRecordMetadata(creating=false){const action=()=>{
   const r=get(), values=recordMetadataFormValue();if(!r||!values)return true;
   const result=validateRecordMetadata(values,r,projectData,{creating});
@@ -7395,6 +7406,7 @@ function commitCurrentRecordMetadata(creating=false){const action=()=>{
   if(result.error==='title'){alert('Vul eerst een titel in.');metaTitle.focus();return false}
   if(result.error==='duplicate-id'){alert('Er bestaat al een tab met dit ID. Pas titel of artiest aan.');return false}
   const {id,...metadata}=result.candidate;
+  if(!creating&&id===r.id&&JSON.stringify(values)===JSON.stringify(storedRecordMetadataValue()))return true;
   const candidate={...metadata,ampPresets:FretFlow.normalizeAmpPresets(r.ampPresets)};
   if(candidate.footer===undefined)delete candidate.footer;
   if(candidate.tuning===undefined)delete candidate.tuning;
@@ -7404,6 +7416,53 @@ function commitCurrentRecordMetadata(creating=false){const action=()=>{
   if(!creating&&FretFlow.tagCanonicalMap&&FretFlow.normalizeTags)r.tags=FretFlow.normalizeTags(r.tags||[],FretFlow.tagCanonicalMap(projectData),r.kind==='pdf'?'pdf':'native');
   render();return true;
 };return creating?action():editorMutation('commitCurrentRecordMetadata',action)}
+// Title and artist form one buffered identity until focus leaves both fields.
+function showRecordIdentityError(error){
+  const feedback=document.getElementById('metaIdentityFeedback'),message=document.getElementById('metaIdentityError');
+  if(feedback)feedback.hidden=!error;
+  if(message)message.textContent=error==='title'?'Een titel is verplicht. De vorige titel en artiest zijn hersteld.':error==='duplicate-id'?'Deze titel en artiest worden al gebruikt. De vorige titel en artiest zijn hersteld.':'';
+}
+function refreshRecordIdentityError(){
+  const r=get(),values=recordMetadataFormValue();if(!r||!values)return;
+  const error=validateRecordMetadata(values,r,projectData,{creating:current==='__new__',checkSpotify:false}).error;
+  if(error){metaTitle.value=r.title||'';metaArtist.value=r.artist||''}
+  showRecordIdentityError(error);
+}
+function finishRecordIdentityEdit(){
+  if(!['native','pdf'].includes(activeKind))return true;
+  const r=get(),input=recordMetadataFormValue(),stored=storedRecordMetadataValue();if(!r||!input||!stored)return true;
+  const draft=current==='__new__';
+  if(input.title===stored.title&&input.artist===stored.artist){showRecordIdentityError(null);return true}
+  const values={...stored,title:input.title,artist:input.artist};
+  const result=validateRecordMetadata(values,r,projectData,{creating:draft,checkSpotify:false});
+  if(result.error){metaTitle.value=r.title||'';metaArtist.value=r.artist||'';showRecordIdentityError(result.error);return false}
+  showRecordIdentityError(null);
+  const candidate=result.candidate;
+  if(candidate.title===stored.title&&candidate.artist===stored.artist)return true;
+  editorMutation('applyRecordIdentity',()=>{
+    const oldId=r.id;r.title=candidate.title;r.artist=candidate.artist;
+    if(!draft){r.id=candidate.id;current=r.id;if(typeof builderReturnState!=='undefined'&&builderReturnState?.tabId===oldId)builderReturnState.tabId=r.id;list();schedulePreview()}
+  });
+  return true;
+}
+// Independent fields keep their existing automatic processing.
+function applyRecordMetadataInput(target){
+  const keys={metaTags:'tags',metaDescription:'description',metaSpotifyUrl:'spotifyUrl',metaYoutubeUrl:'youtubeUrl',metaYoutubeLabel:'youtubeLabel',metaFooter:'footer',metaTuning:'tuning'};
+  if(target?.id==='metaTitle'||target?.id==='metaArtist'){showRecordIdentityError(null);return}
+  const key=target?.name==='metaGroups'?'groups':keys[target?.id];
+  if(!key||!['native','pdf'].includes(activeKind))return;
+  const r=get(),input=recordMetadataFormValue(),stored=storedRecordMetadataValue();if(!r||!input||!stored)return;
+  const draft=current==='__new__',values={...stored,[key]:input[key]};
+  const result=validateRecordMetadata(values,r,projectData,{creating:draft,checkIdentity:false,checkSpotify:key==='spotifyUrl',allowUntitled:draft});
+  if(result.error)return;
+  const value=result.candidate[key];
+  if(JSON.stringify(stored[key])===JSON.stringify(value))return;
+  editorMutation('applyRecordMetadataInput',()=>{
+    r[key]=value;
+    if(!draft&&(key==='tags'||key==='groups'))list();
+    if(!draft&&['description','footer','tuning'].includes(key))schedulePreview();
+  });
+}
 function pdfEditor(r){return common(r,{creating:current==='__new__',includeFooter:true})+`<div class="field"><label>PDF toevoegen/vervangen</label><input type="file" accept="application/pdf" onchange="readPdf(this.files[0])"><div class="hint">${r.data?`Geladen${r.fileName?`: ${esc(r.fileName)}`:''}`:'Nog geen PDF geladen.'}</div></div><div class="hint">De PDF wordt als Base64-data onderdeel van deze gitaarmap en komt mee in FretFlow.html.</div>`}
 
 // Phase B infrastructure only: snapshots carry this separate token tree, never JSON data.
@@ -8737,7 +8796,7 @@ recordSelect.onchange=()=>{const next=recordSelect.value;if(!next)return;if(acti
 datasetKind.onchange=()=>{const next=datasetKind.value;if(!confirmDiscardUnsavedMetadata()){datasetKind.value=activeKind;return}activateDataset(next)};
 newProject.onclick=()=>createNewProject();
 builderHome.innerHTML=FretFlow.viewerIcon('previous');
-builderHome.onclick=()=>{const state=builderReturnState||{view:'launcher',scrollTop:0};builderReturnState=null;if(state.view==='launcher')returnToLauncher(state.scrollTop);else showProjectInViewer(state)};
+builderHome.onclick=()=>{if(consumeIdentityPointerRejection()||(current!=='__new__'&&!finishRecordIdentityEdit()))return;const state=builderReturnState||{view:'launcher',scrollTop:0};builderReturnState=null;if(state.view==='launcher')returnToLauncher(state.scrollTop);else showProjectInViewer(state)};
 function closeBuilderOverflowMenu(){builderOverflowMenu.hidden=true;builderOverflow.setAttribute('aria-expanded','false')}
 function toggleBuilderOverflowMenu(){const opening=builderOverflowMenu.hidden;builderOverflowMenu.hidden=!opening;builderOverflow.setAttribute('aria-expanded',String(opening))}
 builderOverflow.onclick=event=>{event.stopPropagation();toggleBuilderOverflowMenu()};
@@ -8751,7 +8810,7 @@ openApp.onclick=()=>{if(!confirmReplaceCurrentProject('Een andere gitaarmap open
 projectFile.onchange=async e=>{try{const file=e.target.files[0];if(!file)return;await openProjectFile(file);showProjectInViewer()}catch(err){alert(`Openen mislukt: ${err.message}`)}finally{e.target.value=''}};
 function commitCurrentEditorMetadata(){
   if(activeKind==='project')return commitCurrentProjectMetadata();
-  if(['native','pdf'].includes(activeKind))return current==='__new__'?confirmDiscardUnsavedMetadata():commitCurrentRecordMetadata();
+  if(['native','pdf'].includes(activeKind))return current==='__new__'?confirmDiscardUnsavedMetadata():(finishRecordIdentityEdit()&&commitCurrentRecordMetadata());
   return true;
 }
 let productionHistoryInteractions=null,productionHistorySession=null;
@@ -8799,7 +8858,11 @@ function replayTabHistory(direction){
           rebindNativePresentation(record,ticket.identity.tree,{...presentation,bindings});
         }
         current=record.id;if(builderReturnState?.tabId===oldId)builderReturnState.tabId=record.id;
-        render();restorePendingRecordFields(pending);restoreEditorWorkspaceScroll();
+        const identityChanged=before.id!==record.id||before.title!==record.title||before.artist!==record.artist;
+        const replayPending=identityChanged&&pending?{...pending,dirty:pending.dirty.filter(key=>key!=='title'&&key!=='artist')}:pending;
+        render({preserveMetadata:false});restorePendingRecordFields(replayPending);
+        if(!identityChanged&&replayPending?.dirty.some(key=>key==='title'||key==='artist')&&typeof refreshRecordIdentityError==='function')refreshRecordIdentityError();
+        restoreEditorWorkspaceScroll();
       }catch(error){
         restoreTabSnapshot(record,session.kind,before);if(presentation&&beforeIdentity)rebindNativePresentation(record,beforeIdentity,presentation);
         current=oldId;if(builderReturnState?.tabId===ticket.target.id)builderReturnState.tabId=oldId;throw error;
@@ -8812,13 +8875,23 @@ function replayTabHistory(direction){
     updateRiffHistoryControls();reportChangeFailure('history replay',error);alert('Ongedaan maken of opnieuw uitvoeren is mislukt.');return false;
   }
 }
-buildApp.onclick=async()=>{if(!commitCurrentEditorMetadata())return;try{await saveProjectDocument()}catch(err){alert(`Opslaan mislukt: ${err.message}`)}};
+let identityPointerActive=false,identityPointerRejected=false;
+function consumeIdentityPointerRejection(){if(!identityPointerRejected)return false;identityPointerRejected=false;return true}
+document.addEventListener('pointerdown',()=>{identityPointerActive=true;identityPointerRejected=false},true);
+document.addEventListener('click',()=>{identityPointerActive=false;identityPointerRejected=false});
+editor.addEventListener('input',event=>applyRecordMetadataInput(event.target));
+editor.addEventListener('focusout',event=>{
+  if(!['metaTitle','metaArtist'].includes(event.target?.id)||['metaTitle','metaArtist'].includes(event.relatedTarget?.id))return;
+  if(event.target.isConnected!==false&&!finishRecordIdentityEdit()&&identityPointerActive)identityPointerRejected=true;
+});
+editor.addEventListener('change',event=>{if(event.target?.name==='metaGroups')applyRecordMetadataInput(event.target)});
+buildApp.onclick=async()=>{if(consumeIdentityPointerRejection())return;if(!commitCurrentEditorMetadata())return;try{await saveProjectDocument()}catch(err){alert(`Opslaan mislukt: ${err.message}`)}};
 builderUndo.onclick=()=>replayTabHistory('undo');
 builderRedo.onclick=()=>replayTabHistory('redo');
-saveAsApp.onclick=async()=>{if(!commitCurrentEditorMetadata())return;try{await saveProjectAs()}catch(err){alert(`Opslaan mislukt: ${err.message}`)}};
+saveAsApp.onclick=async()=>{if(consumeIdentityPointerRejection())return;if(!commitCurrentEditorMetadata())return;try{await saveProjectAs()}catch(err){alert(`Opslaan mislukt: ${err.message}`)}};
 exportStandaloneApp.onclick=async()=>{if(!confirmDiscardUnsavedMetadata())return;try{await exportStandaloneDocument()}catch(err){alert(`Standalone export mislukt: ${err.message}`)}};
 // Buttons inside editor/library can rerender or navigate; protect unsaved metadata first.
-document.addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.id==='createTab'||button.matches('[data-amp-action]'))return;if(!(editor.contains(button)||libraryActions.contains(button)))return;if(!confirmDiscardUnsavedMetadata()){event.preventDefault();event.stopImmediatePropagation()}},true);
+document.addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.id==='createTab'||button.matches('[data-amp-action]'))return;if(!(editor.contains(button)||libraryActions.contains(button)))return;if(editor.contains(button)&&['native','pdf'].includes(activeKind)&&current!=='__new__')return;if(!confirmDiscardUnsavedMetadata()){event.preventDefault();event.stopImmediatePropagation()}},true);
 window.addEventListener('beforeunload',event=>{if(!hasUnsavedMetadata()&&!hasProjectChanges())return;event.preventDefault();event.returnValue=''});
 setApplicationMode('launcher');
 render();
