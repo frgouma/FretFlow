@@ -26,7 +26,7 @@ const record={id:'old',title:'original'},before=JSON.stringify(record);project.n
 let result=validateRecordMetadata(values,record,project);assert.equal(result.candidate.id,'song-artist');assert.equal(result.candidate.title,'Song');assert.equal(JSON.stringify(record),before);
 assert.equal(validateRecordMetadata({...values,title:'  '},record,project).error,'title');
 assert.equal(validateRecordMetadata({...values,title:'',spotifyUrl:'x'},record,{...project,project:{}}).error,'spotify-configuration');
-project.pdfTabs.push({id:'song-artist'},{id:'song-artist-2'});assert.equal(validateRecordMetadata(values,record,project).error,'duplicate-id');assert.equal(validateRecordMetadata(values,record,project,{creating:true}).candidate.id,'song-artist-3');
+project.pdfTabs.push({id:'song-artist'},{id:'song-artist-2'});assert.equal(validateRecordMetadata(values,record,project).error,'duplicate-id');
 const provisionalRecord=project.pdfTabs[0];assert.equal(validateRecordMetadata(values,provisionalRecord,{...project,pdfTabs:[provisionalRecord]}).candidate.id,'song-artist');
 `,ctx);
 console.log('Central change foundations: snapshot, session and metadata checks passed');

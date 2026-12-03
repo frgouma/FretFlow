@@ -14,7 +14,7 @@ def test_production_history(browser):
     page.on('dialog', lambda dialog: dialog.accept())
     try:
         page.goto((ROOT / 'FretFlow.html').as_uri(), wait_until='load')
-        page.evaluate("createNewProject(); newNative(); metaTitle.value='Song'; commitCurrentRecordMetadata(true)")
+        page.evaluate("createNewProject(); activateDataset('native'); newNative(); metaTitle.value='Song'; commitCurrentRecordMetadata();deliverLifecycle('baseline',syncEditorSession())")
         page.evaluate("addSection('text'); addSection('shapebox')")
         assert page.evaluate('FretFlowHistoryDiagnostics.stats().undo') == 2
         page.evaluate("""() => {
@@ -50,7 +50,7 @@ def test_real_pointer_slider_gestures(browser):
     page.on('dialog', lambda dialog: dialog.accept())
     try:
         page.goto((ROOT / 'FretFlow.html').as_uri(), wait_until='load')
-        page.evaluate("createNewProject();newNative();metaTitle.value='Song';commitCurrentRecordMetadata(true);addAmpPreset();setAmpPresetValue(0,'gain',81);render();setAllEditorCollapse(true)")
+        page.evaluate("createNewProject();activateDataset('native');newNative();metaTitle.value='Song';commitCurrentRecordMetadata();deliverLifecycle('baseline',syncEditorSession());addAmpPreset();setAmpPresetValue(0,'gain',81);render();setAllEditorCollapse(true)")
         slider = page.locator('.amp-preset-block input[type=range]').first
         slider.scroll_into_view_if_needed()
         box = slider.bounding_box()

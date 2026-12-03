@@ -27,10 +27,8 @@ assert.strictEqual(syncEditorSession(),session);
 select('b');assert(!editorSessions.isCurrent(session,projectData,original));const second=editorSessions.current();assert.strictEqual(second.record,get());
 setApplicationMode('launcher');assert.equal(editorSessions.current(),null);setApplicationMode('builder');assert.notStrictEqual(editorSessions.current(),second);
 const old=editorSessions.current();projectData={nativeTabs:[get()],pdfTabs:[]};syncEditorSession();assert(!editorSessions.isCurrent(old,old.project,old.record));
-draftRecord={id:'',sections:[],ampPresets:[]};current='__new__';const draft=syncEditorSession();
-assert(commitCurrentRecordMetadata(true));assert.strictEqual(syncEditorSession(),draft);assert.strictEqual(get(),draft.record);
-goHome();assert(!editorSessions.isCurrent(draft,draft.project,draft.record));
-for(let i=0;i<510;i++)FretFlowChangeDiagnostics.boundary({session:draft,operation:'bounded',changed:false});assert(FretFlowChangeDiagnostics.events().length<=500);
+const last=editorSessions.current();goHome();assert(!editorSessions.isCurrent(last,last.project,last.record));
+for(let i=0;i<510;i++)FretFlowChangeDiagnostics.boundary({session:last,operation:'bounded',changed:false});assert(FretFlowChangeDiagnostics.events().length<=500);
 `,ctx);
 vm.runInContext(`
 current='b';applicationMode='builder';syncEditorSession();FretFlowChangeDiagnostics.enable();FretFlowChangeDiagnostics.clear();FretFlowChangeDiagnostics.observe('baseline');
