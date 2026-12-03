@@ -14,8 +14,8 @@ vm.createContext(ctx);
 vm.runInContext([
  between('const Layout = {','/* COMPONENT: SeparatorComponent */'),
  between('function safeBasicTextInlineHtml(', '/* COMPONENT: TextGridComponent */'),
- between('const tabHistoryExcludedPdfFields=', '// Inactive until the editor coordinator adopts it.'),
- between('function createTabHistory(', '// Optional interaction adapter.'),
+ between('const tabHistoryExcludedPdfFields=', '// Runtime presentation identities stay outside snapshots.'),
+ between('function createTabHistory(', '// Group continuous editor interactions into history transactions.'),
  between('function createTabMutationBoundary(', 'const editorSessions='),
  between('function textEditorValue(', 'function sectionEditor('),
  between('function applyInlineFormatToTextarea(', 'function formatFooterSelection('),
@@ -38,6 +38,6 @@ const textarea={value:'mark',selectionStart:0,selectionEnd:4,focus(){},setRangeT
 `,ctx);
 console.log('Text rendering: legacy and current bodies, formatting, clearing and history passed');
 // A replacement is scaled while detached, before it becomes visible.
-const previewCode=between('function replaceEditorPreview(', 'function renderPreviewOnly()');
+const previewCode=between('function replaceEditorPreview(', '// Chord-library drafts use the same timer but are presentation-only.');
 const order=[],node={};Object.assign(ctx,{previewRenderGeneration:0,scaleEditorPreviewPages:n=>{assert.strictEqual(n,node);order.push('scale')},preview:{replaceChildren:n=>{assert.strictEqual(n,node);order.push('install')}},editorWorkspaceScrollState:{},requestAnimationFrame:()=>{},editorWorkspaceScroller:()=>({scrollTop:12})});
 vm.runInContext(previewCode,ctx);ctx.replaceEditorPreview(node);assert.deepEqual(order,['scale','install']);

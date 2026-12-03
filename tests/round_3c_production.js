@@ -2,7 +2,7 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const html=fs.readFileSync('FretFlow.html','utf8');
 function between(a,b){const s=html.indexOf(a),e=html.indexOf(b,s);assert(s>=0&&e>s,a);return html.slice(s,e)}
-const code=[between('// Foundations for a future coordinator;','// Raw form values remain distinct'),between('function addSection(', '\nfunction moveSection('),between('function removeSection(', '\nfunction chordLineStartImpl('),between('let productionHistoryInteractions=null', '\nbuildApp.onclick=')].join('\n');
+const code=[between('// History snapshots exclude PDF payload fields.','// Raw form values remain distinct'),between('function addSection(', '\nfunction moveSection('),between('function removeSection(', '\nfunction chordLineStartImpl('),between('let productionHistoryInteractions=null', '\nbuildApp.onclick=')].join('\n');
 const noop=()=>{};
 const controls={};for(const id of ['metaTitle','metaArtist','metaTags','metaDescription','metaSpotifyUrl','metaYoutubeUrl','metaYoutubeLabel','metaFooter','metaTuning'])controls[id]={value:''};
 const button=()=>({disabled:true,title:'',addEventListener:noop,removeEventListener:noop});

@@ -24,5 +24,14 @@ run(session,'edit',()=>record.sections[0].text='e');scheduler.lifecycle({type:'e
 run(session,'edit',()=>record.sections[0].text='f');active=null;advance(320);assert.equal(count('central-preview-stale'),1);assert.equal(renders,7);
 `,Object.assign(ctx,{assert}));
 const handlers=between('function update(k,v)', 'function setChordField(k,v)');assert(!handlers.includes('schedulePreview('));
-assert(html.includes('previewUpdate&&!runTabMutation.isActive()'));
+const editorRender=between('function render({preserveMetadata=true}', 'async function renderRecordPreview(r)');
+assert(!editorRender.includes('renderRecordPreview('), 'editor-only rerenders must not render Live View');
+const select=between('function select(id)', 'function goHome()');
+let selected=null, previewRenders=0, editorRenders=0;
+const records=[{id:'a'},{id:'b'}];
+const selectionContext={records,current:null,pdfImportGeneration:0,get(){return records.find(r=>r.id===selectionContext.current)},syncEditorSession(){},initializeEditorOverview(){},render(){editorRenders++},renderRecordPreview(r){selected=r;previewRenders++}};
+vm.createContext(selectionContext);vm.runInContext(select,selectionContext);
+selectionContext.select('a');assert.strictEqual(selected,records[0]);assert.equal(previewRenders,1);
+selectionContext.select('a');assert.equal(previewRenders,1);assert.equal(editorRenders,2);
+selectionContext.select('b');assert.strictEqual(selected,records[1]);assert.equal(previewRenders,2);
 console.log('Round 5: central preview relevance, debounce, invalidation and lifecycle passed');

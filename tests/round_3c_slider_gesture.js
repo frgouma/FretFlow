@@ -2,8 +2,8 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const html=fs.readFileSync('FretFlow.html','utf8');
 function between(a,b){const s=html.indexOf(a),e=html.indexOf(b,s);assert(s>=0&&e>s,a);return html.slice(s,e)}
-const code=[between('// Foundations for a future coordinator;','const editorSessions=createEditorSessionFoundation();'),between('function syncAmpValueControl(', 'function setAmpEffectType('),between('function inputRiffGroupSlider(', '\nfunction commitRiffGroupSlider('),between('function removeSection(', '\nfunction chordLineStartImpl(')].join('\n');
-const ctx={assert,console,queueMicrotask,setTimeout,structuredClone,schedulePreview(){},commitRiffHistory(){},render(){},FretFlow:{AMP_KNOB_FIELDS:[{key:'gain'}],normalizeAmpValue:Number},mutateRiffWithOptionalTransaction:(si,label,action)=>action(ctx.record.sections[si]),ensureSimpleRiffLines:s=>s.lines,ensureRiffMeasures:l=>l.measures,percentPosition:v=>String(v)+'%'};
+const code=[between('// History snapshots exclude PDF payload fields.','const editorSessions=createEditorSessionFoundation();'),between('function syncAmpValueControl(', 'function setAmpEffectType('),between('function inputRiffGroupSlider(', '\nfunction commitRiffGroupSlider('),between('function removeSection(', '\nfunction chordLineStartImpl(')].join('\n');
+const ctx={assert,console,queueMicrotask,setTimeout,structuredClone,schedulePreview(){},commitRiffHistory(){},render(){},FretFlow:{AMP_KNOB_FIELDS:[{key:'gain'}],normalizeAmpValue:Number},mutateRiffField:(si,label,action)=>action(ctx.record.sections[si]),ensureSimpleRiffLines:s=>s.lines,ensureRiffMeasures:l=>l.measures,percentPosition:v=>String(v)+'%'};
 ctx.riffMeasureAt=()=>ctx.record.sections[0].lines[0].measures[0];
 ctx.beginRiffGroupSlider=(si,li,mi,kind)=>{if(!ctx.riffGroupDrag){const measure=ctx.riffMeasureAt();ctx.riffGroupDrag={measure,kind,notes:measure.notes,baseline:measure.notes.map(note=>parseFloat(note.position))}}return true};
 ctx.applyRiffGroupTransform=(measure,notes,baseline,kind,value)=>{notes[0].position=(baseline[0]+Number(value))+'%';return true};ctx.updateRiffNotePositionFields=()=>{};

@@ -2,8 +2,8 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const html=fs.readFileSync('FretFlow.html','utf8');
 function between(a,b){const start=html.indexOf(a),end=html.indexOf(b,start);assert(start>=0&&end>start,a);return html.slice(start,end)}
-const code=[between('// Foundations for a future coordinator;','// Raw form values remain distinct'),between('function get(){','let previewTimer=null;'),between('function select(id){','function renderActions(){'),between('function setAmpPresetText(', 'function syncAmpValueControl('),between('function addSection(', '\nfunction moveSection('),between('function commitCurrentRecordMetadata(', '\nfunction pdfEditor('),between('function setApplicationMode(', '\nfunction activeProjectName('),between('async function saveProjectAs()', '\nasync function exportStandaloneDocument()')].join('\n');
-const ctx={assert,performance:{now:()=>1},window:{scrollTo(){},scrollX:0},document:{body:{dataset:{}},title:''},applicationLauncher:{},applicationViewer:{},builderApp:{},initializeEditorWorkspace(){},restoreApplicationScroll(){},updateLauncherProjectStatus(){},requestAnimationFrame(){},clearTimeout(){},setTimeout(){},clearRecordSearch(){},initializeEditorOverview(){},render(){},revealEditorSection(){},FretFlow:{normalizeAmpCategory:(v)=>v,AMP_TYPES:[],AMP_BOOSTER_TYPES:[]},pdfImportGeneration:0,applicationMode:'builder',activeKind:'native',current:'a',draftRecord:null,projectData:{nativeTabs:[{id:'a',sections:[],ampPresets:[{label:'old'}]},{id:'b',sections:[]}],pdfTabs:[]}};
+const code=[between('// History snapshots exclude PDF payload fields.','// Raw form values remain distinct'),between('function get(){','let showLayoutUnits=false;'),between('function select(id){','function renderActions(){'),between('function setAmpPresetText(', 'function syncAmpValueControl('),between('function addSection(', '\nfunction moveSection('),between('function commitCurrentRecordMetadata(', '\nfunction pdfEditor('),between('function setApplicationMode(', '\nfunction activeProjectName('),between('async function saveProjectAs()', '\nasync function exportStandaloneDocument()')].join('\n');
+const ctx={assert,performance:{now:()=>1},window:{scrollTo(){},scrollX:0},document:{body:{dataset:{}},title:''},applicationLauncher:{},applicationViewer:{},builderApp:{},initializeEditorWorkspace(){},restoreApplicationScroll(){},updateLauncherProjectStatus(){},requestAnimationFrame(){},clearTimeout(){},setTimeout(){},clearRecordSearch(){},initializeEditorOverview(){},render(){},renderRecordPreview(){},revealEditorSection(){},FretFlow:{normalizeAmpCategory:(v)=>v,AMP_TYPES:[],AMP_BOOSTER_TYPES:[]},pdfImportGeneration:0,applicationMode:'builder',activeKind:'native',current:'a',draftRecord:null,projectData:{nativeTabs:[{id:'a',sections:[],ampPresets:[{label:'old'}]},{id:'b',sections:[]}],pdfTabs:[]}};
 ctx.recordMetadataFormValue=()=>({title:'Draft'});ctx.validateRecordMetadata=()=>({candidate:{id:'draft',title:'Draft'}});ctx.FretFlow.normalizeAmpPresets=p=>p;ctx.FretFlow.canonicalizeProjectTags=()=>{};
 ctx.records=()=>ctx.activeKind==='native'?ctx.projectData.nativeTabs:ctx.projectData.pdfTabs;
 vm.createContext(ctx);vm.runInContext(code,ctx);
@@ -47,9 +47,9 @@ vm.runInContext([
   between('function moveSection(', 'function chordOptionGroups('),
   between('function removeSection(', 'function chordLineStartImpl('),
   between('function riffNote(', 'function addRiffNote('),
-  between('function chordMeasure(si,', '\nfunction chordHistoryAction(')
+  between('function chordMeasure(si,', '\nfunction runChordAction(')
 ].join('\n'),ctx);
-Object.assign(ctx,{structuredClone,schedulePreview(){},commitRiffHistory(){},normalizeShapeboxSection:s=>s,mutateRiffWithOptionalTransaction:(si,label,action)=>action(ctx.projectData.nativeTabs.find(r=>r.id===ctx.current).sections[si]),ensureSimpleRiffLines:s=>s.lines,ensureRiffMeasures:l=>l.measures});
+Object.assign(ctx,{structuredClone,schedulePreview(){},commitRiffHistory(){},normalizeShapeboxSection:s=>s,mutateRiffField:(si,label,action)=>action(ctx.projectData.nativeTabs.find(r=>r.id===ctx.current).sections[si]),ensureSimpleRiffLines:s=>s.lines,ensureRiffMeasures:l=>l.measures});
 ctx.FretFlow.AMP_KNOB_FIELDS=[{key:'gain'}];ctx.FretFlow.normalizeAmpValue=Number;
 vm.runInContext(`
 current='b';const r=get();r.ampPresets=[{gain:1,effects:[{type:'Chorus',level:1}]}];

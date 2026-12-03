@@ -1,7 +1,7 @@
 // Exercise the inactive engine with the production mutation completion envelope.
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const html=fs.readFileSync('FretFlow.html','utf8');
-const start=html.indexOf('// Foundations for a future coordinator;');
+const start=html.indexOf('// History snapshots exclude PDF payload fields.');
 const end=html.indexOf('const editorSessions=createEditorSessionFoundation();',start);
 assert(start>=0&&end>start);
 const ctx={assert,console};vm.createContext(ctx);vm.runInContext(html.slice(start,end),ctx);

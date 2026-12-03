@@ -2,7 +2,7 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const html=fs.readFileSync('FretFlow.html','utf8');
 function between(a,b){const start=html.indexOf(a),end=html.indexOf(b,start);assert(start>=0&&end>start,a);return html.slice(start,end)}
-const code=[between('// Foundations for a future coordinator;','// Raw form values remain distinct'),between('function readRecordMetadataInput(){','function projectMetadataFormValue(){'),between('function showRecordIdentityError(', '\nfunction pdfEditor(')].join('\n');
+const code=[between('// History snapshots exclude PDF payload fields.','// Raw form values remain distinct'),between('function readRecordMetadataInput(){','function projectMetadataFormValue(){'),between('function showRecordIdentityError(', '\nfunction pdfEditor(')].join('\n');
 const controls={};for(const id of ['metaTitle','metaArtist','metaTags','metaDescription','metaSpotifyUrl','metaYoutubeUrl','metaYoutubeLabel','metaFooter','metaTuning'])controls[id]={id,value:'',setAttribute(){},removeAttribute(){}};
 let previews=0,changes=[];
 const record={id:'song',kind:'native',title:'Song',artist:'',tags:['native'],groups:[],description:'',spotifyUrl:'',youtubeUrl:'',youtubeLabel:'',footer:'',tuning:'Standard',sections:[]};

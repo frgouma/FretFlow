@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const html=fs.readFileSync('FretFlow.html','utf8');
-const start=html.indexOf('// Foundations for a future coordinator;'),end=html.indexOf('function recordMetadataFormValue()',start);
+const start=html.indexOf('// History snapshots exclude PDF payload fields.'),end=html.indexOf('function recordMetadataFormValue()',start);
 assert(start>=0&&end>start);
 const ctx={assert,FretFlow:{slug:s=>s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''),tagCanonicalMap:()=>({}),normalizeTags:(tags,_map,kind)=>[...new Set([...tags,kind])]},structuredClone};
 vm.createContext(ctx);vm.runInContext(html.slice(start,end),ctx);
